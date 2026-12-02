@@ -1,2 +1,4 @@
 - [landing-prerender](landing-prerender.md) — landing page prerendered at build for SEO, hydrated, session check. tags: seo, prerender, hydration, localStorage
+- [mobile-app-shell-layout](mobile-app-shell-layout.md) — shell must be fixed height on mobile or header/logout vanishes; full-screen shell, landing and app share content width. tags: header, dvh, overflow, mobile, width, layout
+- [spa-routing-deep-links](spa-routing-deep-links.md) — path routes /saved, /recipes/:id; nginx fallback + publicPath needed in prod. tags: router, url, deep link, nginx
 - [pwa-setup](pwa-setup.md) — manifest, sw.js, icons in public/, injected by build.ts. tags: pwa, manifest, service worker, bun

@@ -118,6 +118,7 @@ export const translations = {
     // Toast / Errors
     'toast.saved': 'Receptas išsaugotas kaip Google Doc!',
     'toast.deleted': 'Receptas perkeltas į šiukšliadėžę.',
+    'toast.recipeNotFound': 'Recepto nepavyko rasti. Gal jis ištrintas arba nesidalijamas su jumis.',
     'toast.invited': 'Pakvietimas išsiųstas el. paštu {{email}}!',
     'toast.removed': 'Prieiga pašalinta.',
     'toast.synced': 'Receptai atnaujinti iš Google Drive.',
@@ -242,6 +243,7 @@ export const translations = {
     // Toast / Errors
     'toast.saved': 'Recipe saved as a Google Doc!',
     'toast.deleted': 'Recipe moved to trash.',
+    'toast.recipeNotFound': 'Recipe not found. It may have been deleted or not shared with you.',
     'toast.invited': 'Invitation sent to {{email}}!',
     'toast.removed': 'Access removed.',
     'toast.synced': 'Recipes synced from Google Drive.',

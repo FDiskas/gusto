@@ -1,5 +1,7 @@
 import type React from 'react';
 
+export type AppTab = 'discover' | 'fridge' | 'saved';
+
 export type TagId = 'quick' | 'vegetarian' | 'desserts' | 'soups' | 'dinner';
 
 export interface Recipe {

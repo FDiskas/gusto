@@ -12,6 +12,8 @@ const entrypoints = [...new Bun.Glob('src/**/*.html').scanSync()];
 const result = await Bun.build({
   entrypoints,
   outdir,
+  // Root-absolute asset URLs, so index.html also works when served for deep links like /recipes/<id>
+  publicPath: '/',
   plugins: [tailwind],
   minify: true,
   target: 'browser',

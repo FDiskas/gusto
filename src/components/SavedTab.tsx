@@ -18,7 +18,7 @@ export function SavedTab({ recipes, handlers }: { recipes: Recipe[]; handlers: R
           <p className="text-sm text-muted">{t('saved.empty')}</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {savedRecipes.map((recipe) => (
             <RecipeCard key={recipe.id} recipe={recipe} onOpen={handlers.onOpen} onToggleSave={handlers.onToggleSave} />
           ))}

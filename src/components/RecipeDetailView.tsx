@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type React from 'react';
 import { Clock, Heart, FileText, ExternalLink, Check, Trash2, Edit3, ChevronLeft } from 'lucide-react';
+import { PageContainer } from '@/components/PageContainer';
 import { useTranslate } from '@/i18n';
 import { TAG_CONFIG, FOLDER_NAME } from '@/domain/constants';
 import type { Recipe } from '@/domain/types';
@@ -31,14 +32,14 @@ export function RecipeDetailView({
 
   return (
     <div className="fixed inset-0 z-40 bg-surface overflow-y-auto">
-      <div className="max-w-md md:max-w-3xl mx-auto min-h-screen pb-16 md:bg-surface">
+      <div className="min-h-dvh pb-16">
         {/* Hero Image */}
         <div className="relative h-72 md:h-96 w-full">
           <img src={recipe.imageUrl} alt={recipe.title} className="w-full h-full object-cover" />
           <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-black/35" />
 
           {/* Top Controls */}
-          <div className="absolute top-4 left-4 right-4 flex items-center justify-between">
+          <PageContainer className="absolute inset-x-0 top-4 flex items-center justify-between">
             <button
               onClick={onClose}
               className="inline-flex items-center gap-1 px-3.5 py-2 rounded-full bg-white/90 backdrop-blur-md text-ink text-xs font-bold shadow-sm cursor-pointer"
@@ -62,10 +63,10 @@ export function RecipeDetailView({
                 <Edit3 className="w-4 h-4" />
               </button>
             </div>
-          </div>
+          </PageContainer>
 
           {/* Title Overlay */}
-          <div className="absolute bottom-5 left-5 right-5 text-white">
+          <PageContainer className="absolute inset-x-0 bottom-5 text-white">
             <div className="flex flex-wrap gap-1.5 mb-2">
               {recipe.tags.map((tagId) => {
                 const cfg = TAG_CONFIG.find((c) => c.id === tagId);
@@ -86,11 +87,11 @@ export function RecipeDetailView({
               </span>
               {recipe.authorName && <span>• {recipe.authorName}</span>}
             </div>
-          </div>
+          </PageContainer>
         </div>
 
         {/* Body */}
-        <div className="px-5 md:px-8 pt-5 space-y-6">
+        <PageContainer className="pt-5 space-y-6">
           {/* Open in Google Docs Action */}
           <a
             href={recipe.docUrl}
@@ -216,7 +217,7 @@ export function RecipeDetailView({
               </div>
             )}
           </div>
-        </div>
+        </PageContainer>
       </div>
     </div>
   );
