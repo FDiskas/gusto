@@ -137,8 +137,8 @@ function toParagraphs(recipe: DocRecipe, hasPhoto: boolean): DocParagraph[] {
 }
 
 /** Gives each paragraph its document range; every paragraph owns its trailing newline */
-function placeParagraphs(paragraphs: DocParagraph[]): PlacedParagraph[] {
-  let cursor = DOC_CONTENT_START_INDEX;
+function placeParagraphs(paragraphs: DocParagraph[], startIndex: number): PlacedParagraph[] {
+  let cursor = startIndex;
   return paragraphs.map((paragraph) => {
     const startIndex = cursor;
     cursor += paragraph.text.length + 1;
@@ -197,16 +197,13 @@ function listRequests(placed: PlacedParagraph[]): DocRequest[] {
   return [...bullets, ...steps];
 }
 
-function buildRequests(recipe: DocRecipe, hasPhotoSlot: boolean): DocRequest[] {
-  const placed = placeParagraphs(toParagraphs(recipe, hasPhotoSlot));
+function buildRequests(recipe: DocRecipe, hasPhotoSlot: boolean, startIndex: number): DocRequest[] {
+  const placed = placeParagraphs(toParagraphs(recipe, hasPhotoSlot), startIndex);
   const text = placed.map(({ paragraph }) => paragraph.text).join('\n');
-  const whole: DocRange = {
-    startIndex: DOC_CONTENT_START_INDEX,
-    endIndex: DOC_CONTENT_START_INDEX + text.length + 1,
-  };
+  const whole: DocRange = { startIndex, endIndex: startIndex + text.length + 1 };
 
   return [
-    { insertText: { location: { index: DOC_CONTENT_START_INDEX }, text } },
+    { insertText: { location: { index: startIndex }, text } },
     ...resetToBodyText(whole),
     ...placed.flatMap(({ paragraph, startIndex, endIndex }) =>
       STYLE_BUILDERS[paragraph.kind]({ startIndex, endIndex })
@@ -219,14 +216,15 @@ function buildRequests(recipe: DocRecipe, hasPhotoSlot: boolean): DocRequest[] {
  * Builds the Docs API `batchUpdate` requests that write a recipe as a styled document:
  * title, meta line, and real bulleted / numbered lists.
  * The text stays readable by `parseGoogleDocBody`.
+ * `startIndex` lets the text go below a photo that is already in the document.
  */
-export function buildRecipeDocRequests(recipe: DocRecipe): DocRequest[] {
-  return buildRequests(recipe, false);
+export function buildRecipeDocRequests(recipe: DocRecipe, startIndex = DOC_CONTENT_START_INDEX): DocRequest[] {
+  return buildRequests(recipe, false, startIndex);
 }
 
 /** Same as `buildRecipeDocRequests`, with an empty first paragraph that `buildPhotoInsertRequest` fills */
 export function buildRecipeDocRequestsWithPhotoSlot(recipe: DocRecipe): DocRequest[] {
-  return buildRequests(recipe, true);
+  return buildRequests(recipe, true, DOC_CONTENT_START_INDEX);
 }
 
 /** Puts the photo into the empty first paragraph. Sent separately, so a photo problem never loses the recipe text */
@@ -242,8 +240,26 @@ export function buildPhotoInsertRequest(photo: DocPhoto): DocRequest {
 
 export interface GoogleDocJson {
   body?: {
-    content?: { paragraph?: { elements?: { textRun?: { content?: string } }[] } }[];
+    content?: {
+      endIndex?: number;
+      paragraph?: {
+        elements?: { textRun?: { content?: string }; inlineObjectElement?: { inlineObjectId?: string } }[];
+      };
+    }[];
   };
+}
+
+export interface DocTopPhoto {
+  /** Index right after the photo's paragraph, where the recipe text starts */
+  endIndex: number;
+}
+
+/** Finds the photo at the very top of the document, the only place where the app puts one */
+export function findDocTopPhoto(docJson: GoogleDocJson): DocTopPhoto | undefined {
+  const firstParagraph = docJson?.body?.content?.find((element) => element.paragraph);
+  const hasPhoto = firstParagraph?.paragraph?.elements?.some((el) => el.inlineObjectElement);
+  if (!hasPhoto || !firstParagraph?.endIndex) return undefined;
+  return { endIndex: firstParagraph.endIndex };
 }
 
 /** Parses a Google Doc JSON structure back into ingredients & steps */

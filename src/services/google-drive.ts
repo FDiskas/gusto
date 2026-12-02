@@ -3,11 +3,13 @@ import {
   buildPhotoInsertRequest,
   buildRecipeDocRequests,
   buildRecipeDocRequestsWithPhotoSlot,
+  findDocTopPhoto,
   parseGoogleDocBody,
   type DocRequest,
   type GoogleDocJson,
 } from '@/services/doc-format';
 import { nameFromEmail } from '@/lib/email';
+import { extractFirstDocxImage } from '@/lib/docx-image';
 import { describeError } from '@/lib/error';
 import type { TagId, Recipe, RecipeInput, RecipeDraft, Collaborator } from '@/domain/types';
 
@@ -17,6 +19,8 @@ import type { TagId, Recipe, RecipeInput, RecipeDraft, Collaborator } from '@/do
  * Each recipe is stored as an individual Google Doc inside the shared
  * `Gusto Family Recipes` folder on Google Drive.
  *
+ * - The photo lives only inside the Google Doc. It is uploaded to Drive for a moment
+ *   (Docs can only import images from a URL) and deleted right after the insert.
  * - Metadata (prepTime, tags, imageUrl, saved) is stored in Drive `appProperties`
  *   for fast listing without opening every document.
  * - Full recipe content (Ingredients & Steps) is formatted as a clean, readable
@@ -29,6 +33,10 @@ const DRIVE_UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3';
 /** Default Google Docs text width (US Letter 612pt minus 2 x 72pt margins) */
 const FALLBACK_DOC_TEXT_WIDTH_PT = 468;
 
+const DOC_CONTENT_START_INDEX = 1;
+const DOCX_MIME_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const PHOTO_CACHE_NAME = 'gusto-doc-photos';
+const PHOTO_CACHE_PATH = 'doc-photo';
 const DEFAULT_PREP_TIME_MINUTES = 25;
 const DEFAULT_TAG: TagId = 'dinner';
 
@@ -55,10 +63,6 @@ interface DocLayoutJson {
     marginLeft?: { magnitude?: number };
     marginRight?: { magnitude?: number };
   };
-}
-
-interface DocBodyEndJson {
-  body?: { content?: { endIndex?: number }[] };
 }
 
 const fallbackDocUrl = (docId: string) => `https://docs.google.com/document/d/${docId}/edit`;
@@ -130,7 +134,7 @@ export class GoogleDriveDocsService {
     return created.id;
   }
 
-  /** Uploads a photo into the family folder and returns its Drive file ID */
+  /** Uploads a photo into the family folder and returns its Drive file ID. Only a temporary hand-over to Docs. */
   private async uploadPhoto(photo: Blob, title: string): Promise<string> {
     const folderId = await this.ensureFamilyFolder();
     const boundary = `gusto-${Date.now()}`;
@@ -147,15 +151,6 @@ export class GoogleDriveDocsService {
       body,
     });
     return file.id;
-  }
-
-  /** Downloads an uploaded photo with the user's token and returns a local object URL */
-  private async loadPhotoUrl(fileId: string): Promise<string> {
-    const res = await fetch(`${DRIVE_API}/files/${fileId}?alt=media`, {
-      headers: { Authorization: `Bearer ${this.token}` },
-    });
-    if (!res.ok) throw new Error(`Google API (${res.status})`);
-    return URL.createObjectURL(await res.blob());
   }
 
   /** Width of the printable area of the document, so the photo spans the full text width */
@@ -195,38 +190,62 @@ export class GoogleDriveDocsService {
     });
   }
 
-  /** Request that empties the document, so a rewritten recipe does not pile up on the old text */
-  private async buildClearRequests(docId: string): Promise<DocRequest[]> {
-    const currentDoc = await this.request<DocBodyEndJson>(`${DOCS_API}/documents/${docId}`);
+  /**
+   * Request that empties the document, so a rewritten recipe does not pile up on the old text.
+   * With `keepFrom` the photo at the top stays and only the text below it is removed.
+   */
+  private buildClearRequests(currentDoc: GoogleDocJson, keepFrom: number | undefined): DocRequest[] {
     const content = currentDoc?.body?.content ?? [];
     const endIndex = content[content.length - 1]?.endIndex || 1;
-    if (endIndex <= 2) return [];
-    return [{ deleteContentRange: { range: { startIndex: 1, endIndex: endIndex - 1 } } }];
+    const startIndex = keepFrom ?? DOC_CONTENT_START_INDEX;
+    if (endIndex - 1 <= startIndex) return [];
+    return [{ deleteContentRange: { range: { startIndex, endIndex: endIndex - 1 } } }];
   }
 
-  /** The photo is a nice extra: if Google refuses it, the recipe stays saved and the user is told why */
-  private async insertPhotoIntoDoc(docId: string, photoFileId: string): Promise<void> {
+  private deleteFile(fileId: string): Promise<void> {
+    return this.request<void>(`${DRIVE_API}/files/${fileId}`, { method: 'DELETE' });
+  }
+
+  /**
+   * Puts the photo at the top of the document. The Drive copy is deleted for good afterwards,
+   * so the Google Doc stays the only place that holds the picture.
+   * The photo is a nice extra: if Google refuses it, the recipe stays saved and the user is told why.
+   */
+  private async insertPhotoIntoDoc(docId: string, photo: Blob, title: string): Promise<void> {
+    let photoFileId: string | undefined;
     try {
+      photoFileId = await this.uploadPhoto(photo, title);
       const widthPt = await this.getDocTextWidthPt(docId);
       await this.withTemporaryPublicLink(photoFileId, (uri) =>
         this.batchUpdate(docId, [buildPhotoInsertRequest({ uri, widthPt })])
       );
     } catch (error) {
       this.onPhotoInsertFailed(describeError(error));
+    } finally {
+      if (photoFileId) await this.deleteFile(photoFileId).catch(() => undefined);
     }
   }
 
-  /** Writes the styled recipe text first, then the top photo (if any) into the document body */
+  /**
+   * Writes the styled recipe text, then the top photo (if any) into the document body.
+   * A photo already in the document is kept when `keepPhoto` is set and no new `photo` is given.
+   */
   private async writeDocBody(
     docId: string,
     recipe: RecipeInput,
-    photoFileId: string | undefined,
-    clearFirst: boolean
+    options: { photo?: Blob; keepPhoto?: boolean; clearFirst: boolean }
   ): Promise<void> {
-    const clearRequests = clearFirst ? await this.buildClearRequests(docId) : [];
-    const bodyRequests = photoFileId ? buildRecipeDocRequestsWithPhotoSlot(recipe) : buildRecipeDocRequests(recipe);
+    const { photo, keepPhoto, clearFirst } = options;
+    const currentDoc = clearFirst ? await this.request<GoogleDocJson>(`${DOCS_API}/documents/${docId}`) : undefined;
+    const keptPhoto = !photo && keepPhoto && currentDoc ? findDocTopPhoto(currentDoc) : undefined;
+    const lastIndex = currentDoc?.body?.content?.at(-1)?.endIndex ?? 0;
+    // A photo that is the very last paragraph leaves no room for text below it
+    const keepFrom = keptPhoto && keptPhoto.endIndex < lastIndex ? keptPhoto.endIndex : undefined;
+
+    const clearRequests = currentDoc ? this.buildClearRequests(currentDoc, keepFrom) : [];
+    const bodyRequests = photo ? buildRecipeDocRequestsWithPhotoSlot(recipe) : buildRecipeDocRequests(recipe, keepFrom);
     await this.batchUpdate(docId, [...clearRequests, ...bodyRequests]);
-    if (photoFileId) await this.insertPhotoIntoDoc(docId, photoFileId);
+    if (photo) await this.insertPhotoIntoDoc(docId, photo, recipe.title);
   }
 
   /** Lists all Google Docs inside the family folder and hydrates their content */
@@ -245,19 +264,16 @@ export class GoogleDriveDocsService {
 
   private async hydrateRecipe(file: DriveFile): Promise<Recipe> {
     const props = file.appProperties ?? {};
-    const imageFileId = props.imageFileId || undefined;
-    const [{ ingredients, steps }, imageUrl] = await Promise.all([
-      this.readDocContent(file.id),
-      this.resolveImageUrl(imageFileId, props.imageUrl),
-    ]);
+    const { ingredients, steps, hasPhoto } = await this.readDocContent(file.id);
+    const photoUrl = hasPhoto ? await this.loadDocPhoto(file.id, file.modifiedTime) : undefined;
 
     return {
       id: file.id,
       title: file.name ?? '',
       prepTime: Number(props.prepTime) || DEFAULT_PREP_TIME_MINUTES,
       tags: props.tags ? (props.tags.split(',').filter(Boolean) as TagId[]) : [DEFAULT_TAG],
-      imageUrl,
-      imageFileId,
+      imageUrl: photoUrl || props.imageUrl || CURATED_IMAGES[0]!,
+      photoInDoc: hasPhoto,
       ingredients,
       steps,
       saved: props.saved === 'true',
@@ -267,23 +283,49 @@ export class GoogleDriveDocsService {
     };
   }
 
-  /** An empty or restricted document is shown as a recipe without ingredients and steps */
-  private async readDocContent(docId: string): Promise<{ ingredients: string[]; steps: string[] }> {
+  /**
+   * Google blocks its document image links for other sites, so the photo is taken from a .docx
+   * export of the document (Drive allows that). The result is cached per document version,
+   * so the export happens once per device and edit.
+   */
+  private async loadDocPhoto(docId: string, modifiedTime: string | undefined): Promise<string | undefined> {
+    const cacheKey = `/${PHOTO_CACHE_PATH}/${docId}/${modifiedTime ?? ''}`;
     try {
-      return parseGoogleDocBody(await this.request<GoogleDocJson>(`${DOCS_API}/documents/${docId}`));
+      const cache = await caches.open(PHOTO_CACHE_NAME);
+      const cached = await cache.match(cacheKey);
+      if (cached) return URL.createObjectURL(await cached.blob());
+
+      const photo = await this.exportDocPhoto(docId);
+      if (!photo) return undefined;
+      for (const stale of await cache.keys()) {
+        if (stale.url.includes(`/${PHOTO_CACHE_PATH}/${docId}/`)) await cache.delete(stale);
+      }
+      await cache.put(cacheKey, new Response(photo));
+      return URL.createObjectURL(photo);
     } catch {
-      return { ingredients: [], steps: [] };
+      // No cache available (private mode, insecure page): still show the photo
+      return this.exportDocPhoto(docId).then(
+        (photo) => photo && URL.createObjectURL(photo),
+        () => undefined
+      );
     }
   }
 
-  /** A deleted or unshared photo keeps the stored image URL (or the first curated image) */
-  private async resolveImageUrl(imageFileId: string | undefined, storedUrl: string | undefined): Promise<string> {
-    const fallbackUrl = storedUrl || CURATED_IMAGES[0]!;
-    if (!imageFileId) return fallbackUrl;
+  private async exportDocPhoto(docId: string): Promise<Blob | undefined> {
+    const res = await fetch(`${DRIVE_API}/files/${docId}/export?mimeType=${encodeURIComponent(DOCX_MIME_TYPE)}`, {
+      headers: { Authorization: `Bearer ${this.token}` },
+    });
+    if (!res.ok) return undefined;
+    return extractFirstDocxImage(await res.arrayBuffer());
+  }
+
+  /** An empty or restricted document is shown as a recipe without ingredients and steps */
+  private async readDocContent(docId: string): Promise<{ ingredients: string[]; steps: string[]; hasPhoto: boolean }> {
     try {
-      return await this.loadPhotoUrl(imageFileId);
+      const doc = await this.request<GoogleDocJson>(`${DOCS_API}/documents/${docId}`);
+      return { ...parseGoogleDocBody(doc), hasPhoto: Boolean(findDocTopPhoto(doc)) };
     } catch {
-      return fallbackUrl;
+      return { ingredients: [], steps: [], hasPhoto: false };
     }
   }
 
@@ -293,14 +335,13 @@ export class GoogleDriveDocsService {
    */
   private buildAppProperties(
     recipe: Omit<RecipeInput, 'ingredients' | 'steps'>,
-    imageFileId: string | undefined,
+    hasPhoto: boolean,
     forCreate: boolean
   ) {
     const props: Record<string, string | null> = {
       prepTime: String(recipe.prepTime),
       tags: recipe.tags.join(','),
-      imageUrl: imageFileId || recipe.imageUrl.length > 100 ? null : recipe.imageUrl,
-      imageFileId: imageFileId ?? null,
+      imageUrl: hasPhoto || recipe.imageUrl.length > 100 ? null : recipe.imageUrl,
       saved: String(recipe.saved),
     };
     return forCreate ? Object.fromEntries(Object.entries(props).filter(([, v]) => v !== null)) : props;
@@ -310,7 +351,6 @@ export class GoogleDriveDocsService {
   async createRecipe(input: RecipeDraft): Promise<Recipe> {
     const { photo, ...recipeInput } = input;
     const folderId = await this.ensureFamilyFolder();
-    const imageFileId = photo ? await this.uploadPhoto(photo, input.title) : undefined;
     let docId: string | undefined;
 
     try {
@@ -320,46 +360,42 @@ export class GoogleDriveDocsService {
           name: input.title,
           mimeType: 'application/vnd.google-apps.document',
           parents: [folderId],
-          appProperties: this.buildAppProperties(recipeInput, imageFileId, true),
+          appProperties: this.buildAppProperties(recipeInput, Boolean(photo), true),
         }),
       });
       docId = file.id;
-      await this.writeDocBody(file.id, recipeInput, imageFileId, false);
+      await this.writeDocBody(file.id, recipeInput, { photo, clearFirst: false });
 
       return {
         ...recipeInput,
         imageUrl: photo ? URL.createObjectURL(photo) : recipeInput.imageUrl,
-        imageFileId,
+        photoInDoc: Boolean(photo),
         id: file.id,
         docUrl: file.webViewLink || fallbackDocUrl(file.id),
         updatedAt: file.modifiedTime || new Date().toISOString(),
       };
     } catch (error) {
       // Leave nothing half-made behind, otherwise every retry adds another broken doc
-      await Promise.all(
-        [docId, imageFileId]
-          .filter((id): id is string => Boolean(id))
-          .map((id) => this.trashFile(id).catch(() => undefined))
-      );
+      if (docId) await this.trashFile(docId).catch(() => undefined);
       throw error;
     }
   }
 
-  /** Updates Drive metadata and rewrites the Google Doc, re-inserting the top photo */
+  /** Updates Drive metadata and rewrites the Google Doc; the photo is replaced, kept or removed */
   async updateRecipe(recipe: Recipe, photo?: Blob): Promise<Recipe> {
-    const imageFileId = photo ? await this.uploadPhoto(photo, recipe.title) : recipe.imageFileId;
+    const keepPhoto = !photo && Boolean(recipe.photoInDoc);
 
     await this.patchFile(recipe.id, {
       name: recipe.title,
-      appProperties: this.buildAppProperties(recipe, imageFileId, false),
+      appProperties: this.buildAppProperties(recipe, Boolean(photo) || keepPhoto, false),
     });
 
-    await this.writeDocBody(recipe.id, recipe, imageFileId, true);
+    await this.writeDocBody(recipe.id, recipe, { photo, keepPhoto, clearFirst: true });
 
     return {
       ...recipe,
       imageUrl: photo ? URL.createObjectURL(photo) : recipe.imageUrl,
-      imageFileId,
+      photoInDoc: Boolean(photo) || keepPhoto,
       updatedAt: new Date().toISOString(),
     };
   }
@@ -382,10 +418,9 @@ export class GoogleDriveDocsService {
     return this.patchFile(fileId, { trashed: true });
   }
 
-  /** Moves the Google Doc and its uploaded photo to trash */
+  /** Moves the Google Doc (with its photo inside) to trash */
   async deleteRecipe(recipe: Recipe): Promise<void> {
     await this.trashFile(recipe.id);
-    if (recipe.imageFileId) await this.trashFile(recipe.imageFileId).catch(() => undefined);
   }
 
   /** Lists all Google Drive collaborators on the shared family folder */

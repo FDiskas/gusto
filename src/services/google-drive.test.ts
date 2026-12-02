@@ -16,24 +16,28 @@ const draft: RecipeDraft = {
 interface Call {
   method: string;
   url: string;
+  body?: unknown;
 }
 
 const realFetch = globalThis.fetch;
 let calls: Call[];
 
 /** Answers Drive/Docs calls from a table of `METHOD url-part` -> response, anything else succeeds */
-function mockGoogle(failures: Record<string, { status: number; body: unknown }>) {
+function mockGoogle(
+  failures: Record<string, { status: number; body: unknown }>,
+  docJson: unknown = { body: { content: [] } }
+) {
   calls = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method ?? 'GET';
-    calls.push({ method, url });
+    calls.push({ method, url, body: init?.body });
     const failure = Object.entries(failures).find(
       ([key]) => key === `${method} ${url.split('?')[0]!.split('/').slice(-1)[0]}`
     );
     if (failure) return new Response(JSON.stringify(failure[1].body), { status: failure[1].status });
     if (url.includes('/files?q=')) return Response.json({ files: [{ id: 'folder-1' }] });
-    if (url.includes('/documents/') && method === 'GET') return Response.json({ body: { content: [] } });
+    if (url.includes('/documents/') && method === 'GET') return Response.json(docJson);
     return Response.json({ id: 'doc-1', name: draft.title });
   }) as typeof fetch;
 }
@@ -73,6 +77,75 @@ describe('createRecipe', () => {
     const saved = await service.createRecipe({ ...draft, photo: new Blob(['x'], { type: 'image/jpeg' }) });
 
     expect([saved.id, reasons]).toEqual(['doc-1', ['Google API (403): Sharing is blocked']]);
+  });
+});
+
+const isPhotoFileDeletion = (c: Call) =>
+  c.method === 'DELETE' && c.url.includes('/files/') && !c.url.includes('/permissions/');
+const jpeg = () => new Blob(['x'], { type: 'image/jpeg' });
+
+describe('photo storage', () => {
+  test('deletes the temporary Drive file once the photo is inside the document', async () => {
+    const saved = await new GoogleDriveDocsService('token').createRecipe({ ...draft, photo: jpeg() });
+    expect([calls.filter(isPhotoFileDeletion).length, saved.photoInDoc]).toEqual([1, true]);
+  });
+
+  test('deletes the temporary Drive file even when Google refuses the photo', async () => {
+    mockGoogle({ 'POST permissions': { status: 403, body: { error: { message: 'Sharing is blocked' } } } });
+    await new GoogleDriveDocsService('token').createRecipe({ ...draft, photo: jpeg() });
+    expect(calls.filter(isPhotoFileDeletion).length).toBe(1);
+  });
+
+  test('uploads nothing when the recipe has no photo', async () => {
+    await new GoogleDriveDocsService('token').createRecipe(draft);
+    expect(calls.some((c) => c.url.includes('/upload/'))).toBe(false);
+  });
+
+  const docWithPhoto = {
+    body: {
+      content: [
+        { sectionBreak: {}, endIndex: 1 },
+        { endIndex: 3, paragraph: { elements: [{ inlineObjectElement: { inlineObjectId: 'img-1' } }] } },
+        { endIndex: 10, paragraph: { elements: [{ textRun: { content: 'Title\n' } }] } },
+      ],
+    },
+    inlineObjects: {
+      'img-1': {
+        inlineObjectProperties: { embeddedObject: { imageProperties: { contentUri: 'https://lh.example/img' } } },
+      },
+    },
+  };
+
+  function sentRequests(): any[] {
+    return calls.flatMap((c) => (typeof c.body === 'string' ? (JSON.parse(c.body).requests ?? []) : []));
+  }
+
+  test('keeps the photo in the document when only the text is edited', async () => {
+    mockGoogle({}, docWithPhoto);
+    const recipe = { ...draft, id: 'doc-1', docUrl: '', updatedAt: '', photoInDoc: true };
+    await new GoogleDriveDocsService('token').updateRecipe(recipe);
+    const range = sentRequests().find((r) => r.deleteContentRange)?.deleteContentRange.range;
+    expect(range).toEqual({ startIndex: 3, endIndex: 9 });
+  });
+
+  test('removes the photo with the text when the photo was dropped in the editor', async () => {
+    mockGoogle({}, docWithPhoto);
+    const recipe = { ...draft, id: 'doc-1', docUrl: '', updatedAt: '', photoInDoc: false };
+    await new GoogleDriveDocsService('token').updateRecipe(recipe);
+    const range = sentRequests().find((r) => r.deleteContentRange)?.deleteContentRange.range;
+    expect(range).toEqual({ startIndex: 1, endIndex: 9 });
+  });
+
+  test('shows the photo from the document export as the recipe image', async () => {
+    mockGoogle({}, docWithPhoto);
+    const [recipe] = await new GoogleDriveDocsService('token').listRecipes();
+    expect(recipe?.photoInDoc).toBe(true);
+    expect(calls.some((c) => c.url.includes('/export?mimeType='))).toBe(true);
+  });
+
+  test('does not export a document that has no photo', async () => {
+    await new GoogleDriveDocsService('token').listRecipes();
+    expect(calls.some((c) => c.url.includes('/export'))).toBe(false);
   });
 });
 

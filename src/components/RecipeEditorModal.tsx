@@ -84,7 +84,7 @@ export function RecipeEditorModal({
             .split('\n')
             .map((s) => s.trim())
             .filter(Boolean),
-          imageFileId: !photo && imageUrl === initial?.imageUrl ? initial?.imageFileId : undefined,
+          photoInDoc: !photo && imageUrl === initial?.imageUrl ? initial?.photoInDoc : false,
           photo,
           saved: initial?.saved ?? false,
           authorName: initial?.authorName,

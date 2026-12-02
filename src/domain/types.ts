@@ -10,7 +10,7 @@ export interface Recipe {
   prepTime: number; // minutes
   tags: TagId[];
   imageUrl: string;
-  imageFileId?: string; // Drive file ID of the uploaded photo shown on top of the Google Doc
+  photoInDoc?: boolean; // The photo lives inside the Google Doc itself (no separate Drive file)
   ingredients: string[];
   steps: string[];
   saved: boolean;
