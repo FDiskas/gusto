@@ -17,6 +17,7 @@ export interface Recipe {
   docUrl: string;
   updatedAt: string;
   authorName?: string;
+  readOnly?: boolean; // Shared with the user as view-only: it cannot be edited or deleted
 }
 
 export type RecipeInput = Omit<Recipe, 'id' | 'docUrl' | 'updatedAt'>;

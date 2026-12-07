@@ -1,4 +1,12 @@
 {
+  "extraKnownMarketplaces": {
+    "coders": {
+      "source": {
+        "source": "git",
+        "url": "https://github.com/FDiskas/claude-plugin.git"
+      }
+    }
+  },
   "enabledPlugins": {
     "coders@coders": true
   }

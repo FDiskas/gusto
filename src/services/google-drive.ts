@@ -11,13 +11,15 @@ import {
 import { nameFromEmail } from '@/lib/email';
 import { extractFirstDocxImage } from '@/lib/docx-image';
 import { describeError } from '@/lib/error';
+import { isLocallySaved, setLocallySaved } from '@/lib/local-saved';
 import type { TagId, Recipe, RecipeInput, RecipeDraft, Collaborator } from '@/domain/types';
 
 /**
  * Google Drive & Google Docs API client (runs entirely in the browser).
  *
- * Each recipe is stored as an individual Google Doc inside the shared
- * `Gusto Family Recipes` folder on Google Drive.
+ * Each recipe is stored as an individual Google Doc inside a `Gusto Family Recipes`
+ * folder on Google Drive. Every such folder the user can open (their own and the ones
+ * family members shared with them, even as view-only) is listed together.
  *
  * - The photo lives only inside the Google Doc. It is uploaded to Drive for a moment
  *   (Docs can only import images from a URL) and deleted right after the insert.
@@ -47,6 +49,8 @@ interface DriveFile {
   webViewLink?: string;
   appProperties?: Record<string, string>;
   owners?: { displayName?: string }[];
+  ownedByMe?: boolean;
+  capabilities?: { canEdit?: boolean; canAddChildren?: boolean; canShare?: boolean };
 }
 
 interface DrivePermission {
@@ -83,7 +87,13 @@ function readApiErrorMessage(body: string): string {
 
 export class GoogleDriveDocsService {
   private token: string;
+  /** The folder new recipes go to and whose sharing is managed in the app */
   public folderId: string | null = null;
+  /** False when the user may not invite people to `folderId` (a view-only or no-share folder of someone else) */
+  public canShare = true;
+  /** Every family folder the user can open, own and shared */
+  private folderIds: string[] = [];
+  private foldersLoading: Promise<void> | null = null;
   /** Called when the recipe was saved but its photo could not be put into the Google Doc */
   public onPhotoInsertFailed: (reason: string) => void = () => undefined;
 
@@ -106,21 +116,33 @@ export class GoogleDriveDocsService {
     return res.json() as Promise<T>;
   }
 
-  /** Finds an existing `Gusto Family Recipes` folder (owned or shared with user) or creates it */
-  async ensureFamilyFolder(): Promise<string> {
-    if (this.folderId) return this.folderId;
+  /**
+   * Finds the family folders. New recipes go to the user's own folder, else to a shared folder
+   * they may add to; someone who can only read gets a folder of their own.
+   * Concurrent callers share one lookup, otherwise a first sign-in could create two folders.
+   */
+  private loadFamilyFolders(): Promise<void> {
+    this.foldersLoading ??= this.discoverFamilyFolders().finally(() => {
+      this.foldersLoading = null;
+    });
+    return this.foldersLoading;
+  }
 
+  private async discoverFamilyFolders(): Promise<void> {
     const query = encodeURIComponent(
       `mimeType='application/vnd.google-apps.folder' and name='${FOLDER_NAME}' and trashed=false`
     );
-    const data = await this.request<{ files?: DriveFile[] }>(
-      `${DRIVE_API}/files?q=${query}&fields=files(id,name,shared)`
-    );
+    const fields = encodeURIComponent('files(id,ownedByMe,capabilities(canAddChildren,canShare))');
+    const data = await this.request<{ files?: DriveFile[] }>(`${DRIVE_API}/files?q=${query}&fields=${fields}`);
+    const folders = data.files ?? [];
+    const writable = (folder: DriveFile) => folder.capabilities?.canAddChildren !== false;
+    const target = folders.find((folder) => folder.ownedByMe) ?? folders.find(writable);
 
-    const [existingFolder] = data.files ?? [];
-    if (existingFolder) {
-      this.folderId = existingFolder.id;
-      return existingFolder.id;
+    if (target) {
+      this.folderId = target.id;
+      this.canShare = target.ownedByMe === true || target.capabilities?.canShare !== false;
+      this.folderIds = folders.map((folder) => folder.id);
+      return;
     }
 
     const created = await this.request<DriveFile>(`${DRIVE_API}/files`, {
@@ -131,7 +153,14 @@ export class GoogleDriveDocsService {
       }),
     });
     this.folderId = created.id;
-    return created.id;
+    this.canShare = true;
+    this.folderIds = [...folders.map((folder) => folder.id), created.id];
+  }
+
+  /** The folder new recipes are saved to (created when the user has none yet) */
+  async ensureFamilyFolder(): Promise<string> {
+    if (!this.folderId) await this.loadFamilyFolders();
+    return this.folderId!;
   }
 
   /** Uploads a photo into the family folder and returns its Drive file ID. Only a temporary hand-over to Docs. */
@@ -248,13 +277,17 @@ export class GoogleDriveDocsService {
     if (photo) await this.insertPhotoIntoDoc(docId, photo, recipe.title);
   }
 
-  /** Lists all Google Docs inside the family folder and hydrates their content */
+  /** Lists the Google Docs of every family folder the user can open and hydrates their content */
   async listRecipes(): Promise<Recipe[]> {
-    const folderId = await this.ensureFamilyFolder();
+    // Looked up again on every sync, so a folder shared after sign-in shows up
+    await this.loadFamilyFolders();
+    const inFolders = this.folderIds.map((id) => `'${id}' in parents`).join(' or ');
     const query = encodeURIComponent(
-      `'${folderId}' in parents and mimeType='application/vnd.google-apps.document' and trashed=false`
+      `(${inFolders}) and mimeType='application/vnd.google-apps.document' and trashed=false`
     );
-    const fields = encodeURIComponent('files(id,name,modifiedTime,webViewLink,appProperties,owners(displayName))');
+    const fields = encodeURIComponent(
+      'files(id,name,modifiedTime,webViewLink,appProperties,owners(displayName),capabilities(canEdit))'
+    );
     const data = await this.request<{ files?: DriveFile[] }>(
       `${DRIVE_API}/files?q=${query}&fields=${fields}&orderBy=modifiedTime desc`
     );
@@ -264,6 +297,7 @@ export class GoogleDriveDocsService {
 
   private async hydrateRecipe(file: DriveFile): Promise<Recipe> {
     const props = file.appProperties ?? {};
+    const readOnly = file.capabilities?.canEdit === false;
     const { ingredients, steps, hasPhoto } = await this.readDocContent(file.id);
     const photoUrl = hasPhoto ? await this.loadDocPhoto(file.id, file.modifiedTime) : undefined;
 
@@ -276,10 +310,11 @@ export class GoogleDriveDocsService {
       photoInDoc: hasPhoto,
       ingredients,
       steps,
-      saved: props.saved === 'true',
+      saved: readOnly ? isLocallySaved(file.id) : props.saved === 'true',
       docUrl: file.webViewLink || fallbackDocUrl(file.id),
       updatedAt: file.modifiedTime || new Date().toISOString(),
       authorName: file.owners?.[0]?.displayName,
+      readOnly,
     };
   }
 
@@ -403,6 +438,10 @@ export class GoogleDriveDocsService {
   /** Fast toggle for the saved heart state via Drive appProperties */
   async toggleSaved(recipe: Recipe): Promise<Recipe> {
     const nextSaved = !recipe.saved;
+    if (recipe.readOnly) {
+      setLocallySaved(recipe.id, nextSaved);
+      return { ...recipe, saved: nextSaved };
+    }
     await this.patchFile(recipe.id, { appProperties: { saved: String(nextSaved) } });
     return { ...recipe, saved: nextSaved };
   }
@@ -423,13 +462,13 @@ export class GoogleDriveDocsService {
     await this.trashFile(recipe.id);
   }
 
-  /** Lists all Google Drive collaborators on the shared family folder */
+  /** Lists all Google Drive collaborators on the shared family folder (empty when Google hides them from this user) */
   async listCollaborators(): Promise<Collaborator[]> {
     const folderId = await this.ensureFamilyFolder();
     const fields = encodeURIComponent('permissions(id,emailAddress,displayName,role,type)');
     const data = await this.request<{ permissions?: DrivePermission[] }>(
       `${DRIVE_API}/files/${folderId}/permissions?fields=${fields}`
-    );
+    ).catch(() => ({ permissions: [] as DrivePermission[] }));
     return (data.permissions ?? [])
       .filter((permission) => permission.type === 'user')
       .map((permission) => ({

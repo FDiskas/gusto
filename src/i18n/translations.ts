@@ -81,6 +81,8 @@ export const translations = {
     'recipe.edit': 'Redaguoti',
     'recipe.delete': 'Ištrinti',
     'recipe.deleteConfirm': 'Tikrai ištrinti šį receptą?',
+    'recipe.readOnly': 'Šį receptą su jumis pasidalino {{author}} – galite jį tik skaityti.',
+    'recipe.readOnlyNoAuthor': 'Šis receptas bendrinamas tik peržiūrai – galite jį tik skaityti.',
     'recipe.cancel': 'Atšaukti',
     'recipe.confirm': 'Taip, ištrinti',
     'recipe.checkedCount': 'Pažymėta {{done}} iš {{total}}',
@@ -114,6 +116,7 @@ export const translations = {
     'family.membersTitle': 'Prieigą turintys nariai ({{count}})',
     'family.owner': 'Savininkas',
     'family.remove': 'Pašalinti',
+    'family.cannotInvite': 'Naujų narių pakviesti negalite – tai gali tik aplanko savininkas.',
 
     // Toast / Errors
     'toast.saved': 'Receptas išsaugotas kaip Google Doc!',
@@ -206,6 +209,8 @@ export const translations = {
     'recipe.edit': 'Edit',
     'recipe.delete': 'Delete',
     'recipe.deleteConfirm': 'Delete this recipe?',
+    'recipe.readOnly': '{{author}} shared this recipe with you – you can only read it.',
+    'recipe.readOnlyNoAuthor': 'This recipe is shared as view-only – you can only read it.',
     'recipe.cancel': 'Cancel',
     'recipe.confirm': 'Yes, delete',
     'recipe.checkedCount': 'Checked {{done}} of {{total}}',
@@ -239,6 +244,7 @@ export const translations = {
     'family.membersTitle': 'People with access ({{count}})',
     'family.owner': 'Owner',
     'family.remove': 'Remove',
+    'family.cannotInvite': 'You cannot invite people here – only the folder owner can.',
 
     // Toast / Errors
     'toast.saved': 'Recipe saved as a Google Doc!',

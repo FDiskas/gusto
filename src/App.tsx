@@ -242,6 +242,7 @@ function AppContent() {
         <FamilyShareModal
           collaborators={library.collaborators}
           folderId={library.folderId}
+          canInvite={library.canInvite}
           onInvite={library.inviteCollaborator}
           onRemove={library.removeCollaborator}
           onClose={() => setShowFamilyModal(false)}

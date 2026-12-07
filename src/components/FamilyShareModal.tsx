@@ -9,12 +9,14 @@ import type { Collaborator } from '@/domain/types';
 export function FamilyShareModal({
   collaborators,
   folderId,
+  canInvite,
   onInvite,
   onRemove,
   onClose,
 }: {
   collaborators: Collaborator[];
   folderId: string | null;
+  canInvite: boolean;
   onInvite: (email: string, role: 'writer' | 'reader') => Promise<void>;
   onRemove: (permissionId: string) => Promise<void>;
   onClose: () => void;
@@ -74,8 +76,10 @@ export function FamilyShareModal({
             </a>
           </div>
 
+          {!canInvite && <p className="text-xs text-muted leading-relaxed">{t('family.cannotInvite')}</p>}
+
           {/* Invite Form */}
-          <form onSubmit={handleInvite} className="space-y-2.5">
+          <form onSubmit={handleInvite} className={canInvite ? 'space-y-2.5' : 'hidden'}>
             <label className="block text-xs font-bold text-ink-soft">{t('family.inviteLabel')}</label>
             <div className="flex gap-2">
               <input

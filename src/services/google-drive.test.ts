@@ -168,6 +168,91 @@ describe('listRecipes', () => {
   });
 });
 
+describe('shared family folders', () => {
+  const folder = (id: string, extra: object) => ({ id, ...extra });
+  const doc = (id: string, extra: object = {}) => ({ id, name: id, owners: [{ displayName: 'Gintarė' }], ...extra });
+
+  /** Answers folder and recipe searches from fixed lists, and creates a folder with id `own-new` */
+  function mockDrive(folders: object[], docs: object[], permissionsStatus = 200) {
+    calls = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = decodeURIComponent(String(input));
+      const method = init?.method ?? 'GET';
+      calls.push({ method, url, body: init?.body });
+      if (url.includes('/files?q=') && url.includes("mimeType='application/vnd.google-apps.folder'"))
+        return Response.json({ files: folders });
+      if (url.includes('/files?q=')) return Response.json({ files: docs });
+      if (url.includes('/permissions') && method === 'GET')
+        return permissionsStatus === 200
+          ? Response.json({ permissions: [] })
+          : new Response(JSON.stringify({ error: { message: 'No access' } }), { status: permissionsStatus });
+      if (url.endsWith('/drive/v3/files') && method === 'POST') return Response.json({ id: 'own-new' });
+      if (url.includes('/documents/')) return Response.json({ body: { content: [] } });
+      return Response.json({});
+    }) as typeof fetch;
+  }
+
+  const createdFolders = () =>
+    calls.filter((c) => c.method === 'POST' && c.url.endsWith('/drive/v3/files') && String(c.body).includes('folder'));
+
+  test('lists recipes of the own and the shared folder together, with their authors', async () => {
+    mockDrive(
+      [folder('mine', { ownedByMe: true }), folder('theirs', { ownedByMe: false })],
+      [doc('a'), doc('b', { owners: [{ displayName: 'Vytenis' }] })]
+    );
+    const recipes = await new GoogleDriveDocsService('token').listRecipes();
+    const search = calls.find((c) => c.url.includes('application/vnd.google-apps.document'))!.url;
+    expect(search).toContain("'mine' in parents or 'theirs' in parents");
+    expect(recipes.map((r) => r.authorName)).toEqual(['Gintarė', 'Vytenis']);
+  });
+
+  test('marks a recipe that Google does not let the user edit as read-only', async () => {
+    mockDrive(
+      [folder('theirs', { ownedByMe: false, capabilities: { canAddChildren: false } })],
+      [doc('a', { capabilities: { canEdit: false } }), doc('b', { capabilities: { canEdit: true } })]
+    );
+    const recipes = await new GoogleDriveDocsService('token').listRecipes();
+    expect(recipes.map((r) => r.readOnly)).toEqual([true, false]);
+  });
+
+  test('gives a view-only person a folder of their own, next to the shared one', async () => {
+    mockDrive([folder('theirs', { ownedByMe: false, capabilities: { canAddChildren: false } })], []);
+    const service = new GoogleDriveDocsService('token');
+    await service.listRecipes();
+    expect([createdFolders().length, service.folderId]).toEqual([1, 'own-new']);
+    const search = calls.find((c) => c.url.includes('application/vnd.google-apps.document'))!.url;
+    expect(search).toContain("'theirs' in parents or 'own-new' in parents");
+  });
+
+  test('saves new recipes to a shared folder the person may add to when they own none', async () => {
+    mockDrive([folder('theirs', { ownedByMe: false, capabilities: { canAddChildren: true } })], []);
+    const service = new GoogleDriveDocsService('token');
+    await service.listRecipes();
+    expect([createdFolders().length, service.folderId]).toEqual([0, 'theirs']);
+  });
+
+  test('creates a missing folder only once when recipes and members load together', async () => {
+    mockDrive([], []);
+    const service = new GoogleDriveDocsService('token');
+    await Promise.all([service.listRecipes(), service.listCollaborators()]);
+    expect(createdFolders().length).toBe(1);
+  });
+
+  test('still loads the recipes when Google hides the members of the folder', async () => {
+    mockDrive([folder('theirs', { ownedByMe: false, capabilities: { canAddChildren: false } })], [doc('a')], 403);
+    const service = new GoogleDriveDocsService('token');
+    const [recipes, members] = await Promise.all([service.listRecipes(), service.listCollaborators()]);
+    expect([recipes.length, members]).toEqual([1, []]);
+  });
+
+  test('a heart on a read-only recipe is not sent to Google', async () => {
+    mockDrive([], []);
+    const recipe = { ...draft, id: 'a', docUrl: '', updatedAt: '', readOnly: true };
+    const toggled = await new GoogleDriveDocsService('token').toggleSaved(recipe);
+    expect([toggled.saved, calls.some((c) => c.method === 'PATCH')]).toEqual([true, false]);
+  });
+});
+
 describe('describeError', () => {
   test('reads the message of an Error', () => {
     expect(describeError(new Error('boom'))).toBe('boom');

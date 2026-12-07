@@ -52,6 +52,7 @@ export function useRecipeLibrary({
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [collaborators, setCollaborators] = useState<Collaborator[]>([]);
   const [syncing, setSyncing] = useState(false);
+  const [canInvite, setCanInvite] = useState(true);
   const [driveService, setDriveService] = useState<GoogleDriveDocsService | null>(null);
 
   const syncFromDrive = useCallback(
@@ -64,6 +65,7 @@ export function useRecipeLibrary({
         ]);
         setRecipes(loadedRecipes);
         setCollaborators(loadedCollaborators);
+        setCanInvite(service.canShare);
         notify(t('toast.synced'));
       } catch (error) {
         onSyncError(describeError(error) || t('error.syncFailed'));
@@ -86,6 +88,7 @@ export function useRecipeLibrary({
   const startDemo = useCallback(() => {
     const demoState = loadDemoState();
     setDriveService(null);
+    setCanInvite(true);
     setRecipes(demoState.recipes);
     setCollaborators(demoState.collaborators);
   }, []);
@@ -175,6 +178,7 @@ export function useRecipeLibrary({
   return {
     recipes,
     collaborators,
+    canInvite,
     syncing,
     folderId: driveService?.folderId ?? null,
     connectGoogle,

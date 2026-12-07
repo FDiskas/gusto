@@ -55,13 +55,15 @@ export function RecipeDetailView({
               >
                 <Heart className={`w-4.5 h-4.5 ${recipe.saved ? 'fill-heart text-heart' : 'text-ink'}`} />
               </button>
-              <button
-                onClick={() => onEdit(recipe)}
-                className="w-9 h-9 rounded-full bg-white/90 backdrop-blur-md flex items-center justify-center text-ink shadow-sm cursor-pointer"
-                aria-label={t('recipe.edit')}
-              >
-                <Edit3 className="w-4 h-4" />
-              </button>
+              {!recipe.readOnly && (
+                <button
+                  onClick={() => onEdit(recipe)}
+                  className="w-9 h-9 rounded-full bg-white/90 backdrop-blur-md flex items-center justify-center text-ink shadow-sm cursor-pointer"
+                  aria-label={t('recipe.edit')}
+                >
+                  <Edit3 className="w-4 h-4" />
+                </button>
+              )}
             </div>
           </PageContainer>
 
@@ -186,7 +188,11 @@ export function RecipeDetailView({
 
           {/* Delete Section (Inline confirmation, no confirm()) */}
           <div className="pt-4 border-t border-line">
-            {!confirmDelete ? (
+            {recipe.readOnly ? (
+              <p className="text-xs text-muted">
+                {recipe.authorName ? t('recipe.readOnly', { author: recipe.authorName }) : t('recipe.readOnlyNoAuthor')}
+              </p>
+            ) : !confirmDelete ? (
               <button
                 type="button"
                 onClick={() => setConfirmDelete(true)}
