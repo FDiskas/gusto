@@ -1,22 +1,153 @@
 import { useState } from 'react';
 import type React from 'react';
-import { Users, ExternalLink, X, Trash2, FolderOpen, UserPlus, Shield } from 'lucide-react';
+import { Users, ExternalLink, X, Trash2, FolderOpen, UserPlus, Shield, LogOut, Eye, EyeOff } from 'lucide-react';
 import { useTranslate } from '@/i18n';
 import { FOLDER_NAME } from '@/domain/constants';
-import type { Collaborator } from '@/domain/types';
+import type { Collaborator, SharedFolder } from '@/domain/types';
+
+/** A folder somebody else shared with the user: who shares it, the user's rights, and a way to leave */
+function SharedFolderRow({
+  folder,
+  onLeave,
+  onSetHidden,
+}: {
+  folder: SharedFolder;
+  onLeave: (folderId: string) => Promise<void>;
+  onSetHidden: (folderId: string, hidden: boolean) => Promise<void>;
+}) {
+  const { t } = useTranslate();
+  const [confirming, setConfirming] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const owner = folder.ownerName || folder.ownerEmail;
+
+  const [failed, setFailed] = useState(false);
+  const isViewer = folder.role === 'reader';
+  const driveUrl = `https://drive.google.com/drive/folders/${folder.id}`;
+
+  const leave = async () => {
+    setLeaving(true);
+    setFailed(false);
+    try {
+      await onLeave(folder.id);
+    } catch {
+      setFailed(true);
+    } finally {
+      setLeaving(false);
+      setConfirming(false);
+    }
+  };
+
+  return (
+    <div className={`p-3 rounded-2xl bg-white border border-line space-y-2.5 ${folder.hidden ? 'opacity-60' : ''}`}>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-full bg-brand-soft text-brand-ink font-extrabold text-xs flex items-center justify-center shrink-0">
+            {owner.slice(0, 2).toUpperCase()}
+          </div>
+          <div className="min-w-0">
+            <p className="text-sm font-bold text-ink truncate">{owner}</p>
+            {folder.ownerEmail && folder.ownerEmail !== owner && (
+              <p className="text-xs text-muted truncate">{folder.ownerEmail}</p>
+            )}
+          </div>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="px-2 py-0.5 rounded-full bg-brand-soft text-[11px] font-semibold text-brand">
+            {folder.role === 'writer' ? t('family.role.writer') : t('family.role.reader')}
+          </span>
+          {isViewer && (
+            <button
+              type="button"
+              onClick={() => void onSetHidden(folder.id, !folder.hidden)}
+              className="inline-flex items-center gap-1 p-1.5 rounded-lg text-xs font-semibold text-subtle hover:text-brand-ink hover:bg-surface-muted transition-colors cursor-pointer"
+            >
+              {folder.hidden ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+              <span>{folder.hidden ? t('family.show') : t('family.hide')}</span>
+            </button>
+          )}
+          {!isViewer && !confirming && (
+            <button
+              type="button"
+              onClick={() => setConfirming(true)}
+              className="inline-flex items-center gap-1 p-1.5 rounded-lg text-xs font-semibold text-subtle hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+              title={t('family.leave')}
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>{t('family.leave')}</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {isViewer && (
+        <p className="text-[11px] text-muted leading-relaxed">
+          {t('family.readerHint')}{' '}
+          <a href={driveUrl} target="_blank" rel="noopener noreferrer" className="font-bold text-brand-ink underline">
+            {t('family.openFolder')}
+          </a>
+        </p>
+      )}
+
+      {failed && (
+        <div className="p-3 rounded-xl bg-red-50 border border-red-200 space-y-2">
+          <p className="text-xs font-semibold text-red-800">{t('family.leaveFailed')}</p>
+          <a
+            href={driveUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-brand-ink underline"
+          >
+            <span>{t('family.openFolder')}</span>
+            <ExternalLink className="w-3 h-3" />
+          </a>
+        </div>
+      )}
+
+      {confirming && (
+        <div className="p-3 rounded-xl bg-red-50 border border-red-200 flex items-center justify-between gap-3">
+          <span className="text-xs font-semibold text-red-800">{t('family.leaveConfirm')}</span>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setConfirming(false)}
+              disabled={leaving}
+              className="px-3 py-1.5 rounded-xl bg-white text-xs font-semibold text-ink-soft border border-line-strong cursor-pointer"
+            >
+              {t('recipe.cancel')}
+            </button>
+            <button
+              type="button"
+              onClick={leave}
+              disabled={leaving}
+              className="px-3 py-1.5 rounded-xl bg-red-600 text-xs font-semibold text-white cursor-pointer disabled:opacity-60"
+            >
+              {t('family.leaveYes')}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** Family Sharing Modal (Google Drive Folder Permissions) */
 export function FamilyShareModal({
   collaborators,
   folderId,
   canInvite,
+  sharedFolders,
   onInvite,
   onRemove,
+  onLeave,
+  onSetHidden,
   onClose,
 }: {
   collaborators: Collaborator[];
   folderId: string | null;
   canInvite: boolean;
+  sharedFolders: SharedFolder[];
+  onLeave: (folderId: string) => Promise<void>;
+  onSetHidden: (folderId: string, hidden: boolean) => Promise<void>;
   onInvite: (email: string, role: 'writer' | 'reader') => Promise<void>;
   onRemove: (permissionId: string) => Promise<void>;
   onClose: () => void;
@@ -60,6 +191,19 @@ export function FamilyShareModal({
         </div>
 
         <div className="p-5 space-y-5 overflow-y-auto">
+          {sharedFolders.length > 0 && (
+            <div>
+              <h3 className="text-xs font-bold text-muted uppercase tracking-wider mb-2.5">
+                {t('family.sharedTitle', { count: sharedFolders.length })}
+              </h3>
+              <div className="space-y-2">
+                {sharedFolders.map((folder) => (
+                  <SharedFolderRow key={folder.id} folder={folder} onLeave={onLeave} onSetHidden={onSetHidden} />
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="p-4 rounded-2xl bg-brand-soft border border-brand-line">
             <p className="text-xs text-brand-ink leading-relaxed mb-3">
               {t('family.subtitle', { folder: FOLDER_NAME })}

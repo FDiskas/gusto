@@ -11,8 +11,9 @@ import {
 import { nameFromEmail } from '@/lib/email';
 import { extractFirstDocxImage } from '@/lib/docx-image';
 import { describeError } from '@/lib/error';
+import { loadHiddenFolders, setFolderHidden } from '@/lib/hidden-folders';
 import { isLocallySaved, setLocallySaved } from '@/lib/local-saved';
-import type { TagId, Recipe, RecipeInput, RecipeDraft, Collaborator } from '@/domain/types';
+import type { TagId, Recipe, RecipeInput, RecipeDraft, Collaborator, SharedFolder } from '@/domain/types';
 
 /**
  * Google Drive & Google Docs API client (runs entirely in the browser).
@@ -48,7 +49,7 @@ interface DriveFile {
   modifiedTime?: string;
   webViewLink?: string;
   appProperties?: Record<string, string>;
-  owners?: { displayName?: string }[];
+  owners?: { displayName?: string; emailAddress?: string }[];
   ownedByMe?: boolean;
   capabilities?: { canEdit?: boolean; canAddChildren?: boolean; canShare?: boolean };
 }
@@ -93,6 +94,8 @@ export class GoogleDriveDocsService {
   public canShare = true;
   /** Every family folder the user can open, own and shared */
   private folderIds: string[] = [];
+  /** The family folders of other people, with the user's rights in each */
+  public sharedFolders: SharedFolder[] = [];
   private foldersLoading: Promise<void> | null = null;
   /** Called when the recipe was saved but its photo could not be put into the Google Doc */
   public onPhotoInsertFailed: (reason: string) => void = () => undefined;
@@ -132,9 +135,23 @@ export class GoogleDriveDocsService {
     const query = encodeURIComponent(
       `mimeType='application/vnd.google-apps.folder' and name='${FOLDER_NAME}' and trashed=false`
     );
-    const fields = encodeURIComponent('files(id,ownedByMe,capabilities(canAddChildren,canShare))');
+    const fields = encodeURIComponent(
+      'files(id,ownedByMe,owners(displayName,emailAddress),capabilities(canAddChildren,canShare))'
+    );
     const data = await this.request<{ files?: DriveFile[] }>(`${DRIVE_API}/files?q=${query}&fields=${fields}`);
-    const folders = data.files ?? [];
+    const allFolders = data.files ?? [];
+    const hiddenIds = loadHiddenFolders();
+    const isHidden = (folder: DriveFile) => !folder.ownedByMe && hiddenIds.has(folder.id);
+    const folders = allFolders.filter((folder) => !isHidden(folder));
+    this.sharedFolders = allFolders
+      .filter((folder) => !folder.ownedByMe)
+      .map((folder) => ({
+        hidden: isHidden(folder),
+        id: folder.id,
+        ownerName: folder.owners?.[0]?.displayName ?? folder.owners?.[0]?.emailAddress ?? '',
+        ownerEmail: folder.owners?.[0]?.emailAddress ?? '',
+        role: folder.capabilities?.canAddChildren === false ? 'reader' : 'writer',
+      }));
     const writable = (folder: DriveFile) => folder.capabilities?.canAddChildren !== false;
     const target = folders.find((folder) => folder.ownedByMe) ?? folders.find(writable);
 
@@ -499,6 +516,46 @@ export class GoogleDriveDocsService {
       displayName: created.displayName || nameFromEmail(email),
       role,
     };
+  }
+
+  /** Hides or shows a folder of someone else in the app; the next lookup applies it */
+  setSharedFolderHidden(folderId: string, hidden: boolean): void {
+    setFolderHidden(folderId, hidden);
+    this.folderId = null;
+  }
+
+  /** The user leaves a folder someone shared with them by removing their own access to it */
+  async leaveSharedFolder(folderId: string): Promise<void> {
+    const about = await this.request<{ user?: { permissionId?: string; emailAddress?: string } }>(
+      `${DRIVE_API}/about?fields=user(permissionId,emailAddress)`
+    );
+    const myEmail = about.user?.emailAddress?.toLowerCase();
+    // Google may know the own permission of the folder under another ID than the account's, so the
+    // folder's own list (when Google shows it to this user) is asked first and matched by e-mail
+    const listed = await this.request<{ permissions?: DrivePermission[] }>(
+      `${DRIVE_API}/files/${folderId}/permissions?fields=${encodeURIComponent('permissions(id,emailAddress,type)')}`
+    ).catch(() => ({ permissions: [] as DrivePermission[] }));
+    const candidates = new Set<string>();
+    for (const permission of listed.permissions ?? []) {
+      if (permission.type === 'user' && myEmail && permission.emailAddress?.toLowerCase() === myEmail) {
+        candidates.add(permission.id);
+      }
+    }
+    if (about.user?.permissionId) candidates.add(about.user.permissionId);
+    if (candidates.size === 0) throw new Error('Google did not tell which access is yours');
+
+    let lastError: unknown;
+    for (const permissionId of candidates) {
+      try {
+        await this.request<void>(`${DRIVE_API}/files/${folderId}/permissions/${permissionId}`, { method: 'DELETE' });
+        // The next lookup must not keep the folder (it may also have been the place for new recipes)
+        this.folderId = null;
+        return;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    throw lastError;
   }
 
   /** Removes a collaborator from the shared family folder */

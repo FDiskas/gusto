@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { DEFAULT_COLLAB_KEY, DEFAULT_STORAGE_KEY, DEMO_DOC_URL, DEMO_USER } from '@/domain/constants';
 import { INITIAL_DEMO_COLLABS, INITIAL_DEMO_RECIPES } from '@/domain/demo-data';
-import type { Collaborator, Recipe, RecipeDraft } from '@/domain/types';
+import type { Collaborator, Recipe, RecipeDraft, SharedFolder } from '@/domain/types';
 import { useTranslate } from '@/i18n';
 import { nameFromEmail } from '@/lib/email';
 import { describeError } from '@/lib/error';
@@ -53,6 +53,7 @@ export function useRecipeLibrary({
   const [collaborators, setCollaborators] = useState<Collaborator[]>([]);
   const [syncing, setSyncing] = useState(false);
   const [canInvite, setCanInvite] = useState(true);
+  const [sharedFolders, setSharedFolders] = useState<SharedFolder[]>([]);
   const [driveService, setDriveService] = useState<GoogleDriveDocsService | null>(null);
 
   const syncFromDrive = useCallback(
@@ -66,6 +67,7 @@ export function useRecipeLibrary({
         setRecipes(loadedRecipes);
         setCollaborators(loadedCollaborators);
         setCanInvite(service.canShare);
+        setSharedFolders(service.sharedFolders);
         notify(t('toast.synced'));
       } catch (error) {
         onSyncError(describeError(error) || t('error.syncFailed'));
@@ -89,6 +91,7 @@ export function useRecipeLibrary({
     const demoState = loadDemoState();
     setDriveService(null);
     setCanInvite(true);
+    setSharedFolders([]);
     setRecipes(demoState.recipes);
     setCollaborators(demoState.collaborators);
   }, []);
@@ -175,10 +178,25 @@ export function useRecipeLibrary({
     notify(t('toast.removed'));
   };
 
+  /** Gives up the access to someone else's folder and reloads, so its recipes disappear. Throws when Google refuses. */
+  const leaveSharedFolder = async (folderId: string) => {
+    if (!driveService) return;
+    await driveService.leaveSharedFolder(folderId);
+    notify(t('toast.left'));
+    await syncFromDrive(driveService);
+  };
+
+  const setSharedFolderHidden = async (folderId: string, hidden: boolean) => {
+    if (!driveService) return;
+    driveService.setSharedFolderHidden(folderId, hidden);
+    await syncFromDrive(driveService);
+  };
+
   return {
     recipes,
     collaborators,
     canInvite,
+    sharedFolders,
     syncing,
     folderId: driveService?.folderId ?? null,
     connectGoogle,
@@ -190,5 +208,7 @@ export function useRecipeLibrary({
     deleteRecipe,
     inviteCollaborator,
     removeCollaborator,
+    leaveSharedFolder,
+    setSharedFolderHidden,
   };
 }

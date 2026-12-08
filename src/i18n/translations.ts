@@ -116,6 +116,16 @@ export const translations = {
     'family.membersTitle': 'Prieigą turintys nariai ({{count}})',
     'family.owner': 'Savininkas',
     'family.remove': 'Pašalinti',
+    'family.sharedTitle': 'Su manimi pasidalinti aplankai ({{count}})',
+    'family.leave': 'Išeiti',
+    'family.leaveConfirm': 'Išeiti iš šio aplanko? Jo receptų nebematysite.',
+    'family.leaveYes': 'Taip, išeiti',
+    'family.hide': 'Paslėpti',
+    'family.show': 'Rodyti',
+    'family.readerHint':
+      'Kaip skaitytojas negalite išeiti iš programos: galite paslėpti aplanką čia arba pašalinti jį Google Drive.',
+    'family.leaveFailed':
+      'Google neleido išeiti iš programos. Atidarykite aplanką Google Drive ir ten pasirinkite „Pašalinti“.',
     'family.cannotInvite': 'Naujų narių pakviesti negalite – tai gali tik aplanko savininkas.',
 
     // Toast / Errors
@@ -124,6 +134,7 @@ export const translations = {
     'toast.recipeNotFound': 'Recepto nepavyko rasti. Gal jis ištrintas arba nesidalijamas su jumis.',
     'toast.invited': 'Pakvietimas išsiųstas el. paštu {{email}}!',
     'toast.removed': 'Prieiga pašalinta.',
+    'toast.left': 'Išėjote iš aplanko.',
     'toast.synced': 'Receptai atnaujinti iš Google Drive.',
     'toast.photoNotInDoc': 'Receptas išsaugotas, bet nuotraukos į Google dokumentą įterpti nepavyko: {{reason}}',
     'error.missingClientId': 'Įveskite Google OAuth Client ID arba naudokite Demo režimą.',
@@ -244,6 +255,16 @@ export const translations = {
     'family.membersTitle': 'People with access ({{count}})',
     'family.owner': 'Owner',
     'family.remove': 'Remove',
+    'family.sharedTitle': 'Shared with me ({{count}})',
+    'family.leave': 'Leave',
+    'family.leaveConfirm': 'Leave this folder? You will no longer see its recipes.',
+    'family.leaveYes': 'Yes, leave',
+    'family.hide': 'Hide',
+    'family.show': 'Show',
+    'family.readerHint':
+      'As a viewer you cannot leave from the app: you can hide the folder here or remove it in Google Drive.',
+    'family.leaveFailed':
+      'Google did not let the app remove you. Open the folder in Google Drive and choose “Remove” there.',
     'family.cannotInvite': 'You cannot invite people here – only the folder owner can.',
 
     // Toast / Errors
@@ -252,6 +273,7 @@ export const translations = {
     'toast.recipeNotFound': 'Recipe not found. It may have been deleted or not shared with you.',
     'toast.invited': 'Invitation sent to {{email}}!',
     'toast.removed': 'Access removed.',
+    'toast.left': 'You left the folder.',
     'toast.synced': 'Recipes synced from Google Drive.',
     'toast.photoNotInDoc': 'Recipe saved, but the photo could not be added to the Google Doc: {{reason}}',
     'error.missingClientId': 'Please enter a Google OAuth Client ID or use Demo Mode.',

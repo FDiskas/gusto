@@ -243,6 +243,9 @@ function AppContent() {
           collaborators={library.collaborators}
           folderId={library.folderId}
           canInvite={library.canInvite}
+          sharedFolders={library.sharedFolders}
+          onLeave={library.leaveSharedFolder}
+          onSetHidden={library.setSharedFolderHidden}
           onInvite={library.inviteCollaborator}
           onRemove={library.removeCollaborator}
           onClose={() => setShowFamilyModal(false)}

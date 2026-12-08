@@ -245,6 +245,105 @@ describe('shared family folders', () => {
     expect([recipes.length, members]).toEqual([1, []]);
   });
 
+  test('tells who shares a folder and what the user may do in it', async () => {
+    mockDrive(
+      [
+        folder('mine', { ownedByMe: true }),
+        folder('a', {
+          ownedByMe: false,
+          owners: [{ displayName: 'Gintarė', emailAddress: 'g@example.com' }],
+          capabilities: { canAddChildren: false },
+        }),
+        folder('b', {
+          ownedByMe: false,
+          owners: [{ emailAddress: 'j@example.com' }],
+          capabilities: { canAddChildren: true },
+        }),
+      ],
+      []
+    );
+    const service = new GoogleDriveDocsService('token');
+    await service.listRecipes();
+    expect(service.sharedFolders).toEqual([
+      { id: 'a', ownerName: 'Gintarė', ownerEmail: 'g@example.com', role: 'reader', hidden: false },
+      { id: 'b', ownerName: 'j@example.com', ownerEmail: 'j@example.com', role: 'writer', hidden: false },
+    ]);
+  });
+
+  test('leaves a shared folder by removing the own access to it', async () => {
+    mockDrive([folder('theirs', { ownedByMe: false })], []);
+    const base = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).includes('/about')
+        ? Response.json({ user: { permissionId: 'me-1' } })
+        : base(input, init)) as typeof fetch;
+    const service = new GoogleDriveDocsService('token');
+    await service.listRecipes();
+    await service.leaveSharedFolder('theirs');
+    expect(calls.some((c) => c.method === 'DELETE' && c.url.endsWith('/files/theirs/permissions/me-1'))).toBe(true);
+  });
+
+  test('finds its own permission by e-mail when Google does not know the account ID there', async () => {
+    mockDrive([folder('theirs', { ownedByMe: false })], []);
+    const base = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = decodeURIComponent(String(input));
+      if (url.includes('/about'))
+        return Response.json({ user: { permissionId: 'acct-1', emailAddress: 'Me@Example.com' } });
+      if (url.includes('/files/theirs/permissions?'))
+        return Response.json({ permissions: [{ id: 'perm-9', type: 'user', emailAddress: 'me@example.com' }] });
+      if (url.endsWith('/permissions/acct-1')) return new Response('{}', { status: 404 });
+      return base(input, init);
+    }) as typeof fetch;
+    const service = new GoogleDriveDocsService('token');
+    await service.listRecipes();
+    await service.leaveSharedFolder('theirs');
+    expect(calls.some((c) => c.method === 'DELETE' && c.url.endsWith('/permissions/perm-9'))).toBe(true);
+  });
+
+  test('reports the failure when Google refuses every way of leaving', async () => {
+    mockDrive([folder('theirs', { ownedByMe: false })], []);
+    const base = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/about')) return Response.json({ user: { permissionId: 'acct-1' } });
+      if (init?.method === 'DELETE') return new Response('{}', { status: 404 });
+      return base(input, init);
+    }) as typeof fetch;
+    const service = new GoogleDriveDocsService('token');
+    await service.listRecipes();
+    await expect(service.leaveSharedFolder('theirs')).rejects.toThrow('404');
+  });
+
+  test('a hidden shared folder is left out of the recipes but stays in the list to be shown again', async () => {
+    const store = new Map<string, string>();
+    (globalThis as any).localStorage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, value),
+    };
+    try {
+      mockDrive(
+        [
+          folder('mine', { ownedByMe: true }),
+          folder('theirs', { ownedByMe: false, capabilities: { canAddChildren: false } }),
+        ],
+        []
+      );
+      const service = new GoogleDriveDocsService('token');
+      service.setSharedFolderHidden('theirs', true);
+      await service.listRecipes();
+      const search = calls.find((c) => c.url.includes('application/vnd.google-apps.document'))!.url;
+      expect(search).not.toContain('theirs');
+      expect(service.sharedFolders.map((f) => [f.id, f.hidden])).toEqual([['theirs', true]]);
+
+      service.setSharedFolderHidden('theirs', false);
+      await service.listRecipes();
+      expect(service.sharedFolders[0]?.hidden).toBe(false);
+    } finally {
+      delete (globalThis as any).localStorage;
+    }
+  });
+
   test('a heart on a read-only recipe is not sent to Google', async () => {
     mockDrive([], []);
     const recipe = { ...draft, id: 'a', docUrl: '', updatedAt: '', readOnly: true };

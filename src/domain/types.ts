@@ -34,6 +34,16 @@ export interface Collaborator {
   role: 'owner' | 'writer' | 'reader';
 }
 
+/** A family folder of someone else that the user can open */
+export interface SharedFolder {
+  id: string;
+  ownerName: string;
+  ownerEmail: string;
+  role: 'writer' | 'reader';
+  /** Hidden in the app on this device (it stays shared with the user in Google Drive) */
+  hidden?: boolean;
+}
+
 export interface UserProfile {
   name: string;
   email: string;
