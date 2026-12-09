@@ -73,12 +73,13 @@ export function RecipeDetailView({
             <div className="flex flex-wrap gap-1.5 mb-2">
               {recipe.tags.map((tagId) => {
                 const cfg = TAG_CONFIG.find((c) => c.id === tagId);
+                if (!cfg) return null;
                 return (
                   <span
                     key={tagId}
-                    className="px-2.5 py-0.5 rounded-full bg-white/20 backdrop-blur-md text-[11px] font-semibold"
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold shadow-sm ${cfg.bg} ${cfg.text}`}
                   >
-                    {cfg?.emoji} {cfg && t(cfg.labelKey)}
+                    {cfg.emoji} {t(cfg.labelKey)}
                   </span>
                 );
               })}

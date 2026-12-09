@@ -47,7 +47,7 @@ export function RecipeCard({
               {visibleTags.map((cfg) => (
                 <span
                   key={cfg.id}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/35 backdrop-blur-md text-white/90 text-[11px] font-medium whitespace-nowrap"
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap shadow-sm ${cfg.bg} ${cfg.text}`}
                 >
                   <span>{cfg.emoji}</span>
                   <span>{t(cfg.labelKey)}</span>

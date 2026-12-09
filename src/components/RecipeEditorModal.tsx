@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import type React from 'react';
-import { X, AlertCircle, ImagePlus } from 'lucide-react';
+import { X, AlertCircle, ImagePlus, ClipboardPaste } from 'lucide-react';
 import { useTranslate } from '@/i18n';
 import { TAG_CONFIG, CURATED_IMAGES } from '@/domain/constants';
 import { describeError } from '@/lib/error';
@@ -36,10 +36,7 @@ export function RecipeEditorModal({
     };
   }, [photoPreview]);
 
-  const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  const applyPhotoFile = async (file: File | Blob) => {
     setError(null);
     try {
       const resized = await resizePhoto(file);
@@ -47,6 +44,44 @@ export function RecipeEditorModal({
       setPhotoPreview(URL.createObjectURL(resized));
     } catch (photoError) {
       setError({ message: t('error.photoFailed'), detail: describeError(photoError) });
+    }
+  };
+
+  const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (file) await applyPhotoFile(file);
+  };
+
+  // Ctrl/Cmd+V anywhere in the modal: only intercept when the clipboard holds an image,
+  // so pasting text into the fields keeps working.
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const file = Array.from(e.clipboardData?.files ?? []).find((f) => f.type.startsWith('image/'));
+      if (!file) return;
+      e.preventDefault();
+      void applyPhotoFile(file);
+    };
+    document.addEventListener('paste', onPaste);
+    return () => document.removeEventListener('paste', onPaste);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Button fallback (e.g. touch devices): read the image from the async clipboard API.
+  const pasteFromClipboard = async () => {
+    setError(null);
+    try {
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        const type = item.types.find((x) => x.startsWith('image/'));
+        if (type) {
+          await applyPhotoFile(await item.getType(type));
+          return;
+        }
+      }
+      setError({ message: t('error.photoFailed'), detail: t('editor.photo.pasteEmpty') });
+    } catch (pasteError) {
+      setError({ message: t('error.photoFailed'), detail: describeError(pasteError) });
     }
   };
 
@@ -157,14 +192,26 @@ export function RecipeEditorModal({
           <div className="space-y-2">
             <div className="relative aspect-[16/9] w-full rounded-2xl overflow-hidden bg-surface-sunken border border-line-strong">
               <img src={photoPreview ?? imageUrl} alt="" className="w-full h-full object-cover" />
-              <button
-                type="button"
-                onClick={() => photoInputRef.current?.click()}
-                className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/95 backdrop-blur-md text-ink text-xs font-bold shadow-sm cursor-pointer"
-              >
-                <ImagePlus className="w-4 h-4 text-brand" />
-                <span>{photoPreview ? t('editor.photo.replace') : t('editor.photo.upload')}</span>
-              </button>
+              <div className="absolute bottom-3 right-3 flex items-center gap-2">
+                {typeof navigator !== 'undefined' && typeof navigator.clipboard?.read === 'function' && (
+                  <button
+                    type="button"
+                    onClick={pasteFromClipboard}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/95 backdrop-blur-md text-ink text-xs font-bold shadow-sm cursor-pointer"
+                  >
+                    <ClipboardPaste className="w-4 h-4 text-brand" />
+                    <span>{t('editor.photo.paste')}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => photoInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/95 backdrop-blur-md text-ink text-xs font-bold shadow-sm cursor-pointer"
+                >
+                  <ImagePlus className="w-4 h-4 text-brand" />
+                  <span>{photoPreview ? t('editor.photo.replace') : t('editor.photo.upload')}</span>
+                </button>
+              </div>
             </div>
             <input ref={photoInputRef} type="file" accept="image/*" onChange={handlePhotoChange} className="hidden" />
             <p className="text-[11px] text-muted">{t('editor.photo.hint')}</p>
