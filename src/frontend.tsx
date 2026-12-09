@@ -27,7 +27,3 @@ if (canHydratePrerender) {
   // https://bun.com/docs/bundler/hot-reloading#import-meta-hot-data
   (import.meta.hot.data.root ??= createRoot(elem)).render(app);
 }
-
-if (process.env.NODE_ENV === 'production' && 'serviceWorker' in navigator) {
-  void navigator.serviceWorker.register('/sw.js');
-}

@@ -47,3 +47,8 @@ function prerenderRoot(html: string): string {
 const indexPath = path.join(outdir, 'index.html');
 const indexHtml = await Bun.file(indexPath).text();
 await Bun.write(indexPath, prerenderRoot(indexHtml.replace('</head>', `${PWA_HEAD_TAGS}</head>`)));
+
+/** Stamps the service worker with this build, so the browser sees a new sw.js after every deploy and offers the update */
+const swPath = path.join(outdir, 'sw.js');
+const buildId = Bun.hash(await Bun.file(indexPath).text()).toString(36);
+await Bun.write(swPath, (await Bun.file(swPath).text()).replace("'__BUILD_ID__'", `'${buildId}'`));

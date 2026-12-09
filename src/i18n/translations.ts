@@ -151,6 +151,8 @@ export const translations = {
     "toast.invited": "Pakvietimas išsiųstas el. paštu {{email}}!",
     "toast.removed": "Prieiga pašalinta.",
     "toast.left": "Išėjote iš aplanko.",
+    "update.available": "Yra nauja Gusto versija",
+    "update.action": "Atnaujinti",
     "toast.synced": "Receptai atnaujinti iš Google Drive.",
     "toast.photoNotInDoc":
       "Receptas išsaugotas, bet nuotraukos į Google dokumentą įterpti nepavyko: {{reason}}",
@@ -311,6 +313,8 @@ export const translations = {
     "toast.invited": "Invitation sent to {{email}}!",
     "toast.removed": "Access removed.",
     "toast.left": "You left the folder.",
+    "update.available": "A new version of Gusto is available",
+    "update.action": "Update",
     "toast.synced": "Recipes synced from Google Drive.",
     "toast.photoNotInDoc":
       "Recipe saved, but the photo could not be added to the Google Doc: {{reason}}",

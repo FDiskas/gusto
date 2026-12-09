@@ -12,8 +12,10 @@ import { RecipeEditorModal } from '@/components/RecipeEditorModal';
 import { SavedTab } from '@/components/SavedTab';
 import { StatusBanner } from '@/components/StatusBanner';
 import { Toast } from '@/components/Toast';
+import { UpdateBanner } from '@/components/UpdateBanner';
 import { DEMO_USER } from '@/domain/constants';
 import type { AppTab, Recipe, RecipeListHandlers, UserProfile } from '@/domain/types';
+import { useAppUpdate } from '@/hooks/useAppUpdate';
 import { useGoogleClientId } from '@/hooks/useGoogleClientId';
 import { useRecipeLibrary } from '@/hooks/useRecipeLibrary';
 import { goBackOr, navigate, useRoute } from '@/hooks/useRoute';
@@ -35,6 +37,7 @@ export default function App() {
 function AppContent() {
   const { t } = useTranslate();
   const { toast, notify } = useToast();
+  const { updateReady, applyUpdate } = useAppUpdate();
   const { clientId, setClientId, isFromEnv } = useGoogleClientId();
 
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -214,7 +217,7 @@ function AppContent() {
 
           <BottomNav activeTab={activeTab} onChange={(tab) => navigate(tabRoute(tab))} />
 
-          {toast && <Toast message={toast} />}
+          {updateReady ? <UpdateBanner onUpdate={applyUpdate} /> : toast && <Toast message={toast} />}
         </div>
       </div>
 
