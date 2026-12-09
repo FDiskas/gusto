@@ -1,4 +1,5 @@
 import type { Recipe } from '@/domain/types';
+import { isIngredientGroup } from '@/domain/ingredients';
 
 type DocRecipe = Omit<Recipe, 'id' | 'docUrl' | 'updatedAt'>;
 export type DocRequest = Record<string, unknown>;
@@ -14,7 +15,11 @@ type ParagraphKind = 'photo' | 'title' | 'meta' | 'heading' | 'bullet' | 'step';
 interface DocParagraph {
   kind: ParagraphKind;
   text: string;
+  /** Bullet nesting level; Docs turns the leading tabs of a paragraph into this level when it makes it a list item */
+  nestingLevel?: number;
 }
+
+const insertedText = ({ text, nestingLevel = 0 }: DocParagraph) => '\t'.repeat(nestingLevel) + text;
 
 interface PlacedParagraph extends DocRange {
   paragraph: DocParagraph;
@@ -49,7 +54,11 @@ const pt = (magnitude: number) => ({ magnitude, unit: 'PT' });
 
 function toRgbColor(hex: string) {
   const channel = (offset: number) => parseInt(hex.slice(offset, offset + 2), 16) / 255;
-  return { color: { rgbColor: { red: channel(1), green: channel(3), blue: channel(5) } } };
+  return {
+    color: {
+      rgbColor: { red: channel(1), green: channel(3), blue: channel(5) },
+    },
+  };
 }
 
 function paragraphStyle(range: DocRange, style: DocRequest, fields: string): DocRequest {
@@ -103,7 +112,11 @@ const STYLE_BUILDERS: Record<ParagraphKind, (range: DocRange) => DocRequest[]> =
     ),
     textStyle(
       range,
-      { fontSize: pt(FONT_SIZE_META_PT), foregroundColor: toRgbColor(COLOR_ACCENT), bold: true },
+      {
+        fontSize: pt(FONT_SIZE_META_PT),
+        foregroundColor: toRgbColor(COLOR_ACCENT),
+        bold: true,
+      },
       'fontSize,foregroundColor,bold'
     ),
   ],
@@ -123,6 +136,18 @@ const STYLE_BUILDERS: Record<ParagraphKind, (range: DocRange) => DocRequest[]> =
   step: listItemStyle,
 };
 
+/** Group headings become top-level bullets and the ingredients below them nested bullets */
+function toIngredientParagraphs(ingredients: string[]): DocParagraph[] {
+  let inGroup = false;
+  return ingredients.map((text) => {
+    if (isIngredientGroup(text)) {
+      inGroup = true;
+      return { kind: 'bullet', text };
+    }
+    return { kind: 'bullet', text, nestingLevel: inGroup ? 1 : 0 };
+  });
+}
+
 function toParagraphs(recipe: DocRecipe, hasPhoto: boolean): DocParagraph[] {
   const meta = [`${recipe.prepTime} min`, recipe.tags.join(', ')].filter(Boolean).join(META_SEPARATOR);
   return [
@@ -130,7 +155,7 @@ function toParagraphs(recipe: DocRecipe, hasPhoto: boolean): DocParagraph[] {
     { kind: 'title', text: recipe.title },
     { kind: 'meta', text: meta },
     { kind: 'heading', text: 'Ingredients' },
-    ...recipe.ingredients.map((text) => ({ kind: 'bullet' as const, text })),
+    ...toIngredientParagraphs(recipe.ingredients),
     { kind: 'heading', text: 'Steps' },
     ...recipe.steps.map((text) => ({ kind: 'step' as const, text })),
   ];
@@ -141,7 +166,7 @@ function placeParagraphs(paragraphs: DocParagraph[], startIndex: number): Placed
   let cursor = startIndex;
   return paragraphs.map((paragraph) => {
     const startIndex = cursor;
-    cursor += paragraph.text.length + 1;
+    cursor += insertedText(paragraph).length + 1;
     return { paragraph, startIndex, endIndex: cursor };
   });
 }
@@ -170,7 +195,11 @@ function resetToBodyText(range: DocRange): DocRequest[] {
     { deleteParagraphBullets: { range } },
     paragraphStyle(
       range,
-      { namedStyleType: 'NORMAL_TEXT', spaceAbove: pt(0), lineSpacing: LINE_SPACING_PERCENT },
+      {
+        namedStyleType: 'NORMAL_TEXT',
+        spaceAbove: pt(0),
+        lineSpacing: LINE_SPACING_PERCENT,
+      },
       'namedStyleType,spaceAbove,lineSpacing'
     ),
     textStyle(
@@ -187,20 +216,33 @@ function resetToBodyText(range: DocRange): DocRequest[] {
   ];
 }
 
+/**
+ * Creating a list removes the leading tabs of its paragraphs, which shifts everything after them.
+ * So the lists are created from the end of the document backwards and the earlier ranges stay valid.
+ */
 function listRequests(placed: PlacedParagraph[]): DocRequest[] {
   const bullets = findRuns(placed, 'bullet').map((range) => ({
-    createParagraphBullets: { range, bulletPreset: 'BULLET_DISC_CIRCLE_SQUARE' },
+    createParagraphBullets: {
+      range,
+      bulletPreset: 'BULLET_DISC_CIRCLE_SQUARE',
+    },
   }));
   const steps = findRuns(placed, 'step').map((range) => ({
-    createParagraphBullets: { range, bulletPreset: 'NUMBERED_DECIMAL_ALPHA_ROMAN' },
+    createParagraphBullets: {
+      range,
+      bulletPreset: 'NUMBERED_DECIMAL_ALPHA_ROMAN',
+    },
   }));
-  return [...bullets, ...steps];
+  return [...steps, ...bullets];
 }
 
 function buildRequests(recipe: DocRecipe, hasPhotoSlot: boolean, startIndex: number): DocRequest[] {
   const placed = placeParagraphs(toParagraphs(recipe, hasPhotoSlot), startIndex);
-  const text = placed.map(({ paragraph }) => paragraph.text).join('\n');
-  const whole: DocRange = { startIndex, endIndex: startIndex + text.length + 1 };
+  const text = placed.map(({ paragraph }) => insertedText(paragraph)).join('\n');
+  const whole: DocRange = {
+    startIndex,
+    endIndex: startIndex + text.length + 1,
+  };
 
   return [
     { insertText: { location: { index: startIndex }, text } },
@@ -243,7 +285,11 @@ export interface GoogleDocJson {
     content?: {
       endIndex?: number;
       paragraph?: {
-        elements?: { textRun?: { content?: string }; inlineObjectElement?: { inlineObjectId?: string } }[];
+        bullet?: { nestingLevel?: number };
+        elements?: {
+          textRun?: { content?: string };
+          inlineObjectElement?: { inlineObjectId?: string };
+        }[];
       };
     }[];
   };
@@ -262,27 +308,47 @@ export function findDocTopPhoto(docJson: GoogleDocJson): DocTopPhoto | undefined
   return { endIndex: firstParagraph.endIndex };
 }
 
+interface DocLine {
+  text: string;
+  nestingLevel: number;
+}
+
+/** A top-level line followed by nested ones is a group heading; it gets the colon that marks groups */
+function markIngredientGroups(lines: DocLine[]): string[] {
+  return lines.map(({ text, nestingLevel }, index) => {
+    const startsGroup = nestingLevel === 0 && (lines[index + 1]?.nestingLevel ?? 0) > 0;
+    return startsGroup && !isIngredientGroup(text) ? `${text}:` : text;
+  });
+}
+
 /** Parses a Google Doc JSON structure back into ingredients & steps */
-export function parseGoogleDocBody(docJson: GoogleDocJson): { ingredients: string[]; steps: string[] } {
+export function parseGoogleDocBody(docJson: GoogleDocJson): {
+  ingredients: string[];
+  steps: string[];
+} {
   const content = docJson?.body?.content ?? [];
-  const lines: string[] = [];
+  const lines: DocLine[] = [];
 
   for (const element of content) {
     if (element.paragraph?.elements) {
-      const line = element.paragraph.elements
+      const text = element.paragraph.elements
         .map((el) => el.textRun?.content || '')
         .join('')
         .trim();
-      if (line) lines.push(line);
+      if (text)
+        lines.push({
+          text,
+          nestingLevel: element.paragraph.bullet?.nestingLevel ?? 0,
+        });
     }
   }
 
-  const ingredients: string[] = [];
+  const ingredientLines: DocLine[] = [];
   const steps: string[] = [];
   let section: 'none' | 'ingredients' | 'steps' = 'none';
 
-  for (const line of lines) {
-    const upper = line.toUpperCase();
+  for (const { text, nestingLevel } of lines) {
+    const upper = text.toUpperCase();
     if (upper === 'INGREDIENTS' || upper === 'INGREDIENTAI') {
       section = 'ingredients';
       continue;
@@ -293,11 +359,14 @@ export function parseGoogleDocBody(docJson: GoogleDocJson): { ingredients: strin
     }
 
     if (section === 'ingredients') {
-      ingredients.push(line.replace(/^[•\-*]\s*/, '').trim());
+      ingredientLines.push({
+        text: text.replace(/^[•\-*]\s*/, '').trim(),
+        nestingLevel,
+      });
     } else if (section === 'steps') {
-      steps.push(line.replace(/^\d+[.)]\s*/, '').trim());
+      steps.push(text.replace(/^\d+[.)]\s*/, '').trim());
     }
   }
 
-  return { ingredients, steps };
+  return { ingredients: markIngredientGroups(ingredientLines), steps };
 }

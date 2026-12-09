@@ -1,7 +1,10 @@
 import type React from 'react';
 import { Clock, Heart, FileText } from 'lucide-react';
 import { useTranslate } from '@/i18n';
+import { TAG_CONFIG } from '@/domain/constants';
 import type { Recipe } from '@/domain/types';
+
+const MAX_VISIBLE_TAGS = 2;
 
 /** Recipe Card matching the minimalist Gusto visual design */
 export function RecipeCard({
@@ -16,6 +19,9 @@ export function RecipeCard({
   badgeText?: string;
 }) {
   const { t } = useTranslate();
+  const tags = recipe.tags.flatMap((id) => TAG_CONFIG.find((c) => c.id === id) ?? []);
+  const visibleTags = tags.slice(0, MAX_VISIBLE_TAGS);
+  const hiddenTagCount = tags.length - visibleTags.length;
 
   return (
     <div
@@ -29,13 +35,30 @@ export function RecipeCard({
       />
       <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-black/10" />
 
-      {/* Top row: optional match badge / Doc pill + Heart */}
+      {/* Top row: optional match badge / category tags (Doc pill if none) + Heart */}
       <div className="absolute top-3.5 left-3.5 right-3.5 flex items-center justify-between">
         <div className="flex items-center gap-1.5">
           {badgeText ? (
             <span className="px-2.5 py-1 rounded-full bg-brand text-white text-xs font-bold shadow-sm">
               {badgeText}
             </span>
+          ) : tags.length > 0 ? (
+            <>
+              {visibleTags.map((cfg) => (
+                <span
+                  key={cfg.id}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/35 backdrop-blur-md text-white/90 text-[11px] font-medium whitespace-nowrap"
+                >
+                  <span>{cfg.emoji}</span>
+                  <span>{t(cfg.labelKey)}</span>
+                </span>
+              ))}
+              {hiddenTagCount > 0 && (
+                <span className="px-2 py-1 rounded-full bg-black/35 backdrop-blur-md text-white/90 text-[11px] font-medium">
+                  +{hiddenTagCount}
+                </span>
+              )}
+            </>
           ) : (
             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/35 backdrop-blur-md text-white/90 text-[11px] font-medium">
               <FileText className="w-3 h-3" />

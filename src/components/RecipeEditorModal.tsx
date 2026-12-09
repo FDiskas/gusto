@@ -215,7 +215,7 @@ export function RecipeEditorModal({
               rows={4}
               value={ingredientsText}
               onChange={(e) => setIngredientsText(e.target.value)}
-              placeholder={'2 lašišos filė\n250 g smidrų\n1 citrina'}
+              placeholder={'Lašišai:\n2 lašišos filė\n1 citrina\nGarnyrui:\n250 g smidrų'}
               className="w-full px-4 py-3 rounded-2xl bg-white border border-line-strong text-sm focus:outline-none focus:ring-2 focus:ring-brand"
             />
           </div>

@@ -21,7 +21,9 @@ const recipe: Omit<Recipe, 'id' | 'docUrl' | 'updatedAt'> = {
 const PHOTO = { uri: 'https://example.com/photo.jpg', widthPt: 468 };
 
 function insertedText(requests: DocRequest[]): string {
-  const insert = requests.find((r) => 'insertText' in r) as { insertText: { text: string } };
+  const insert = requests.find((r) => 'insertText' in r) as {
+    insertText: { text: string };
+  };
   return insert.insertText.text;
 }
 
@@ -36,7 +38,9 @@ function textInRange(text: string, range: { startIndex: number; endIndex: number
 function asDocJson(text: string) {
   return {
     body: {
-      content: text.split('\n').map((line) => ({ paragraph: { elements: [{ textRun: { content: `${line}\n` } }] } })),
+      content: text.split('\n').map((line) => ({
+        paragraph: { elements: [{ textRun: { content: `${line}\n` } }] },
+      })),
     },
   };
 }
@@ -102,7 +106,11 @@ describe('buildRecipeDocRequests', () => {
   });
 
   test('creates no list requests when ingredients and steps are empty', () => {
-    const requests = buildRecipeDocRequests({ ...recipe, ingredients: [], steps: [] });
+    const requests = buildRecipeDocRequests({
+      ...recipe,
+      ingredients: [],
+      steps: [],
+    });
     expect(requestsOfType(requests, 'createParagraphBullets')).toEqual([]);
   });
 
@@ -140,12 +148,96 @@ describe('buildRecipeDocRequests', () => {
   });
 
   test('inserts the photo at the start of the document', () => {
-    const request = buildPhotoInsertRequest(PHOTO) as { insertInlineImage: { location: { index: number } } };
+    const request = buildPhotoInsertRequest(PHOTO) as {
+      insertInlineImage: { location: { index: number } };
+    };
     expect(request.insertInlineImage.location.index).toBe(1);
   });
 
   test('sizes the photo to the given width', () => {
-    const request = buildPhotoInsertRequest(PHOTO) as { insertInlineImage: { objectSize: { width: unknown } } };
-    expect(request.insertInlineImage.objectSize.width).toEqual({ magnitude: 468, unit: 'PT' });
+    const request = buildPhotoInsertRequest(PHOTO) as {
+      insertInlineImage: { objectSize: { width: unknown } };
+    };
+    expect(request.insertInlineImage.objectSize.width).toEqual({
+      magnitude: 468,
+      unit: 'PT',
+    });
+  });
+
+  describe('ingredient groups', () => {
+    const grouped = {
+      ...recipe,
+      ingredients: ['Druska', 'Padažui:', '1 svogūnas', '2 pomidorai', 'Patiekti:', 'feta'],
+    };
+
+    test('nests ingredients under their group heading with leading tabs', () => {
+      const lines = insertedText(buildRecipeDocRequests(grouped)).split('\n');
+      expect(lines.slice(3, 9)).toEqual([
+        'Druska',
+        'Padažui:',
+        '\t1 svogūnas',
+        '\t2 pomidorai',
+        'Patiekti:',
+        '\tfeta',
+      ]);
+    });
+
+    test('creates the numbered list before the bullets, since removed tabs shift later indexes', () => {
+      const presets = requestsOfType(buildRecipeDocRequests(grouped), 'createParagraphBullets').map(
+        (r) => r.bulletPreset
+      );
+      expect(presets).toEqual(['NUMBERED_DECIMAL_ALPHA_ROMAN', 'BULLET_DISC_CIRCLE_SQUARE']);
+    });
+
+    test('puts the bullet range around the tabbed lines', () => {
+      const requests = buildRecipeDocRequests(grouped);
+      const text = insertedText(requests);
+      const bullets = requestsOfType(requests, 'createParagraphBullets').find(
+        (r) => r.bulletPreset === 'BULLET_DISC_CIRCLE_SQUARE'
+      );
+      expect(textInRange(text, bullets.range)).toBe('Druska\nPadažui:\n\t1 svogūnas\n\t2 pomidorai\nPatiekti:\n\tfeta');
+    });
+  });
+});
+
+describe('parseGoogleDocBody groups', () => {
+  const para = (text: string, nestingLevel?: number) => ({
+    paragraph: {
+      ...(nestingLevel === undefined ? {} : { bullet: { nestingLevel } }),
+      elements: [{ textRun: { content: `${text}\n` } }],
+    },
+  });
+
+  test('reads a top-level bullet with nested bullets as a group with a colon', () => {
+    const doc = {
+      body: {
+        content: [
+          para('Ingredients'),
+          para('Pomidorams', 0),
+          para('900 g pomidorų', 1),
+          para('7 skiltelės česnako', 1),
+          para('Steps'),
+        ],
+      },
+    };
+    expect(parseGoogleDocBody(doc).ingredients).toEqual(['Pomidorams:', '900 g pomidorų', '7 skiltelės česnako']);
+  });
+
+  test('keeps a flat list flat', () => {
+    const doc = {
+      body: {
+        content: [para('Ingredients'), para('kiaušiniai', 0), para('druska', 0)],
+      },
+    };
+    expect(parseGoogleDocBody(doc).ingredients).toEqual(['kiaušiniai', 'druska']);
+  });
+
+  test('keeps a group heading that already has a colon', () => {
+    const doc = {
+      body: {
+        content: [para('Ingredients'), para('Padažui:', 0), para('svogūnas', 1)],
+      },
+    };
+    expect(parseGoogleDocBody(doc).ingredients).toEqual(['Padažui:', 'svogūnas']);
   });
 });

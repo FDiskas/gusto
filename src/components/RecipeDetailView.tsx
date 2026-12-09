@@ -4,6 +4,7 @@ import { Clock, Heart, FileText, ExternalLink, Check, Trash2, Edit3, ChevronLeft
 import { PageContainer } from '@/components/PageContainer';
 import { useTranslate } from '@/i18n';
 import { TAG_CONFIG, FOLDER_NAME } from '@/domain/constants';
+import { isIngredientGroup } from '@/domain/ingredients';
 import type { Recipe } from '@/domain/types';
 
 /** Full Recipe View with checkable ingredients & steps + Google Docs link */
@@ -119,6 +120,13 @@ export function RecipeDetailView({
               <h2 className="text-lg font-extrabold text-ink mb-3">{t('recipe.ingredients')}</h2>
               <div className="bg-white rounded-3xl p-4 border border-line space-y-2.5">
                 {recipe.ingredients.map((item, idx) => {
+                  if (isIngredientGroup(item)) {
+                    return (
+                      <h3 key={idx} className={`text-sm font-extrabold text-ink ${idx > 0 ? 'pt-2' : ''}`}>
+                        {item}
+                      </h3>
+                    );
+                  }
                   const isDone = !!checkedIngr[idx];
                   return (
                     <button
@@ -152,7 +160,10 @@ export function RecipeDetailView({
               <div className="flex items-center justify-between mb-3">
                 <h2 className="text-lg font-extrabold text-ink">{t('recipe.steps')}</h2>
                 <span className="text-xs font-semibold text-brand bg-brand-soft px-2.5 py-1 rounded-full">
-                  {t('recipe.checkedCount', { done: doneSteps, total: recipe.steps.length })}
+                  {t('recipe.checkedCount', {
+                    done: doneSteps,
+                    total: recipe.steps.length,
+                  })}
                 </span>
               </div>
               <div className="space-y-3">

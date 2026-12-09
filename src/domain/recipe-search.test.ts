@@ -16,7 +16,12 @@ const makeRecipe = (overrides: Partial<Recipe>): Recipe => ({
   ...overrides,
 });
 
-const salmon = makeRecipe({ id: 'salmon', title: 'Kepta lašiša', tags: ['quick'], ingredients: ['lašiša', 'citrina'] });
+const salmon = makeRecipe({
+  id: 'salmon',
+  title: 'Kepta lašiša',
+  tags: ['quick'],
+  ingredients: ['lašiša', 'citrina'],
+});
 const soup = makeRecipe({
   id: 'soup',
   title: 'Moliūgų sriuba',
@@ -56,8 +61,26 @@ describe('rankRecipesByFridge', () => {
   });
 
   test('sorts by the share of matched ingredients', () => {
-    const partial = makeRecipe({ id: 'partial', ingredients: ['lašiša', 'a', 'b', 'c'] });
+    const partial = makeRecipe({
+      id: 'partial',
+      ingredients: ['lašiša', 'a', 'b', 'c'],
+    });
     const result = rankRecipesByFridge([partial, salmon], ['lašiša', 'citrina']);
     expect(result.map((match) => match.recipe.id)).toEqual(['salmon', 'partial']);
+  });
+});
+
+describe('rankRecipesByFridge with ingredient groups', () => {
+  const grouped = makeRecipe({
+    id: 'grouped',
+    ingredients: ['Padažui:', 'lašiša', 'citrina', 'Garnyrui:', 'ryžiai'],
+  });
+
+  test('does not count group headings as ingredients', () => {
+    expect(rankRecipesByFridge([grouped], ['lašiša'])).toEqual([{ recipe: grouped, matched: 1, total: 3 }]);
+  });
+
+  test('does not count group headings as ingredients with an empty fridge', () => {
+    expect(rankRecipesByFridge([grouped], [])[0]?.total).toBe(3);
   });
 });

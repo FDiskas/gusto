@@ -1,4 +1,5 @@
 import type { Recipe, TagId } from '@/domain/types';
+import { ingredientItems } from '@/domain/ingredients';
 
 export interface FridgeMatch {
   recipe: Recipe;
@@ -24,19 +25,24 @@ export function filterRecipes(recipes: Recipe[], query: string, tag: TagId | 'al
 /** Ranks recipes by the share of ingredients found in the fridge; with an empty fridge all recipes are returned */
 export function rankRecipesByFridge(recipes: Recipe[], fridgeItems: string[]): FridgeMatch[] {
   if (fridgeItems.length === 0) {
-    return recipes.map((recipe) => ({ recipe, matched: 0, total: recipe.ingredients.length }));
+    return recipes.map((recipe) => ({
+      recipe,
+      matched: 0,
+      total: ingredientItems(recipe.ingredients).length,
+    }));
   }
 
   const matchRatio = ({ matched, total }: FridgeMatch) => matched / Math.max(1, total);
 
   return recipes
-    .map((recipe) => ({
-      recipe,
-      matched: recipe.ingredients.filter((ingredient) =>
-        fridgeItems.some((item) => includesIgnoreCase(ingredient, item))
-      ).length,
-      total: recipe.ingredients.length,
-    }))
+    .map((recipe) => {
+      const items = ingredientItems(recipe.ingredients);
+      return {
+        recipe,
+        matched: items.filter((ingredient) => fridgeItems.some((item) => includesIgnoreCase(ingredient, item))).length,
+        total: items.length,
+      };
+    })
     .filter((match) => match.matched > 0)
     .sort((a, b) => matchRatio(b) - matchRatio(a));
 }

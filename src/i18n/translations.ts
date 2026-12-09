@@ -98,7 +98,8 @@ export const translations = {
     'editor.photo.upload': 'Įkelti nuotrauką',
     'editor.photo.replace': 'Pakeisti nuotrauką',
     'editor.photo.hint': 'Nuotrauka bus įterpta Google dokumento viršuje per visą plotį.',
-    'editor.field.ingredients': 'Ingredientai (po vieną eilutėje)',
+    'editor.field.ingredients':
+      'Ingredientai (po vieną eilutėje; grupės pavadinimas baigiasi dvitaškiu, pvz. „Padažui:“)',
     'editor.field.steps': 'Gaminimo žingsniai (po vieną eilutėje)',
     'editor.save': 'Išsaugoti į Google Drive',
     'editor.saving': 'Saugoma...',
@@ -237,7 +238,7 @@ export const translations = {
     'editor.photo.upload': 'Upload photo',
     'editor.photo.replace': 'Replace photo',
     'editor.photo.hint': 'The photo is placed at the top of the Google Doc, full width.',
-    'editor.field.ingredients': 'Ingredients (one per line)',
+    'editor.field.ingredients': 'Ingredients (one per line; end a group name with a colon, e.g. "Sauce:")',
     'editor.field.steps': 'Cooking Steps (one per line)',
     'editor.save': 'Save to Google Drive',
     'editor.saving': 'Saving...',
