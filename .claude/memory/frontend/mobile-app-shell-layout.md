@@ -1,4 +1,5 @@
 ---
+
 name: mobile-app-shell-layout
 description: Signed-in app shell must be a fixed-height, non-scrolling page on mobile, or the header (logout) can disappear
 keywords: [header, mobile, dvh, overflow, scroll, app shell, AppHeader, logout, min-h-screen]
