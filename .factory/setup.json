@@ -2,9 +2,7 @@
   "runtimes": {
     "bun": "1.4"
   },
-  "setup": [
-    "bun install --frozen-lockfile"
-  ],
+  "setup": ["bun install --frozen-lockfile"],
   "checks": {
     "test": "bun test",
     "typecheck": "bun run typecheck",
