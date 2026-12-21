@@ -172,14 +172,7 @@ describe('buildRecipeDocRequests', () => {
 
     test('nests ingredients under their group heading with leading tabs', () => {
       const lines = insertedText(buildRecipeDocRequests(grouped)).split('\n');
-      expect(lines.slice(3, 9)).toEqual([
-        'Druska',
-        'Padažui:',
-        '\t1 svogūnas',
-        '\t2 pomidorai',
-        'Patiekti:',
-        '\tfeta',
-      ]);
+      expect(lines.slice(3, 9)).toEqual(['Druska', 'Padažui:', '\t1 svogūnas', '\t2 pomidorai', 'Patiekti:', '\tfeta']);
     });
 
     test('creates the numbered list before the bullets, since removed tabs shift later indexes', () => {

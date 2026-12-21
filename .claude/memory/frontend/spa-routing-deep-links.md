@@ -1,4 +1,5 @@
 ---
+
 name: spa-routing-deep-links
 description: Path-based client routing (/, /fridge, /saved, /recipes/:id) and what production needs so deep links work
 keywords: [router, url, deep link, history, nginx, try_files, publicPath, share link, recipe link]
